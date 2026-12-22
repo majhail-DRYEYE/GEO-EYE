@@ -35,10 +35,27 @@ export const countries = [
   {name:'Afghanistan',lat:33.94,lng:67.71,terms:['afghanistan','kabul']},
   {name:'Canada',lat:56.13,lng:-106.35,terms:['canada','ottawa']},
   {name:'Australia',lat:-25.27,lng:133.78,terms:['australia','canberra']},
+  {name:'Serbia',lat:44.0165,lng:21.0059,terms:['serbia','belgrade']},
 ];
 
 export function inferLocation(title: string) {
   const t = title.toLowerCase();
-  const match = countries.find(c => c.terms.some(term => t.includes(term)));
-  return match ? { locationName: match.name, lat: match.lat, lng: match.lng, locationConfidence: 'inferred' as const } : { locationName: null, lat: null, lng: null, locationConfidence: 'unknown' as const };
+
+  const matches = countries.filter(country =>
+    country.terms.some(term => t.includes(term))
+  );
+
+  // Multiple countries mentioned: do not guess the incident location.
+  if (matches.length !== 1) return {};
+
+  const match = matches[0];
+
+  return {
+    locationName: match.name,
+    lat: match.lat,
+    lng: match.lng,
+    locationConfidence: 'inferred' as const
+  };
+}
+
 }
