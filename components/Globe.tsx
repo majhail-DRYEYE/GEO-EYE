@@ -68,8 +68,8 @@ export default function Globe({
     <div className="globe-wrap">
       <GlobeView
         ref={globeRef}
-        width={Math.min(window.innerWidth * 0.66, 950)}
-        height={Math.min(window.innerHeight * 0.66, 650)}
+        width={typeof window === 'undefined' ? 900 : Math.min(window.innerWidth * 0.66, 950)}
+height={typeof window === 'undefined' ? 600 : Math.min(window.innerHeight * 0.66, 650)}
 
         globeImageUrl="https://unpkg.com/three-globe/example/img/earth-blue-marble.jpg"
 
