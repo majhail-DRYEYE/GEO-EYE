@@ -21,7 +21,13 @@ export default function Globe({
   const points = useMemo(
     () =>
       articles
-        .filter(a => a.lat != null && a.lng != null)
+        .filter(
+          a =>
+            a.lat != null &&
+            a.lng != null &&
+            Number.isFinite(Number(a.lat)) &&
+            Number.isFinite(Number(a.lng))
+        )
         .map(a => ({
           ...a,
           lat: Number(a.lat),
@@ -30,61 +36,92 @@ export default function Globe({
     [articles]
   );
 
- const handleGlobeReady = () => {
-  const globe = globeRef.current;
-  if (!globe) return;
+  const handleGlobeReady = () => {
+    const globe = globeRef.current;
+    if (!globe) return;
 
-  const controls = globe.controls();
+    // Resume the rendering loop
+    globe.resumeAnimation();
 
-  controls.autoRotate = true;
-  controls.autoRotateSpeed = 0.7;
-  controls.enableDamping = true;
-  controls.dampingFactor = 0.06;
-  controls.enableZoom = true;
-  controls.enablePan = false;
-  controls.minDistance = 130;
-  controls.maxDistance = 400;
+    // Configure camera controls
+    const controls = globe.controls();
 
-  globe.pointOfView(
-    { lat: 20, lng: 10, altitude: 1.8 },
-    1500
-  );
+    controls.autoRotate = true;
+    controls.autoRotateSpeed = 0.45;
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.enableZoom = true;
+    controls.enablePan = false;
+    controls.minDistance = 150;
+    controls.maxDistance = 450;
 
-  globe.renderer().setPixelRatio(
-    Math.min(window.devicePixelRatio || 1, 2)
-  );
-}; 
+    // Initial camera position
+    globe.pointOfView(
+      {
+        lat: 22,
+        lng: 15,
+        altitude: 1.5
+      },
+      1800
+    );
+
+    controls.update();
+
+    // Optimise GPU resolution
+    globe.renderer().setPixelRatio(
+      Math.min(window.devicePixelRatio || 1, 1.5)
+    );
+  };
 
   const getPointColor = (d: any) => {
     switch (d.category) {
       case 'Conflict & Security':
         return '#ff4545';
+
       case 'Politics':
         return '#a78bfa';
+
       case 'Diplomacy':
         return '#38bdf8';
+
       case 'Economics':
         return '#fbbf24';
+
       default:
         return '#34d399';
     }
   };
 
+  const width =
+    typeof window === 'undefined'
+      ? 900
+      : Math.min(window.innerWidth * 0.65, 950);
+
+  const height =
+    typeof window === 'undefined'
+      ? 560
+      : Math.min(window.innerHeight * 0.65, 560);
+
   return (
     <div className="globe-wrap">
       <GlobeView
         ref={globeRef}
-       width={typeof window === 'undefined' ? 900 : Math.min(window.innerWidth * 0.85, 1100)}
-height={typeof window === 'undefined' ? 650 : Math.min(window.innerHeight * 0.75, 750)}
-        globeImageUrl="https://unpkg.com/three-globe/example/img/earth-blue-marble.jpg"
+
+        width={width}
+        height={height}
+
+        // High-quality Earth surface
+        globeImageUrl="https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-blue-marble.jpg"
 
         backgroundColor="rgba(0,0,0,0)"
 
+        // Atmospheric appearance
         showAtmosphere={true}
-        atmosphereColor="#60a5fa"
-        atmosphereAltitude={0.18}
+        atmosphereColor="#4da6ff"
+        atmosphereAltitude={0.15}
 
-        globeCurvatureResolution={6}
+        // Rendering quality
+        globeCurvatureResolution={4}
 
         rendererConfig={{
           antialias: true,
@@ -95,31 +132,34 @@ height={typeof window === 'undefined' ? 650 : Math.min(window.innerHeight * 0.75
         animateIn={true}
         waitForGlobeReady={true}
 
+        // News location markers
         pointsData={points}
         pointLat="lat"
         pointLng="lng"
         pointColor={getPointColor}
-        pointRadius={0.32}
-        pointAltitude={0.018}
-        pointResolution={8}
+        pointRadius={0.35}
+        pointAltitude={0.025}
+        pointResolution={10}
 
         pointLabel={(d: any) =>
           `${d.title} — ${d.domain} — Inferred location`
         }
 
+        // Keep markers individually clickable
         pointsMerge={false}
-        pointsTransitionDuration={800}
+        pointsTransitionDuration={500}
 
         enablePointerInteraction={true}
         showPointerCursor={true}
 
-        onPointClick={(point: any) =>
-          onSelect(point as Article)
-        }
+        onPointClick={(point: any) => {
+          onSelect(point as Article);
+        }}
 
         onGlobeReady={handleGlobeReady}
       />
     </div>
   );
 }
+
 
