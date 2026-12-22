@@ -2,98 +2,94 @@ import { NextResponse } from 'next/server';
 import { inferLocation } from '@/lib/geo';
 import type { Article } from '@/lib/types';
 
-// Cache the server response for five minutes. This prevents every public
-// visitor and every browser refresh from independently hitting GDELT.
+// The route and each upstream feed are cached for five minutes.
+// Feeds are fetched in parallel and isolated: one unavailable publisher
+// must not prevent the other publishers from appearing.
 export const revalidate = 300;
 
-function categoryFor(title: string): string {
-  const t = title.toLowerCase();
-  if (/war|attack|missile|military|troops|airstrike|ceasefire|weapon|army|navy|drone|clash/.test(t)) return 'Conflict & Security';
-  if (/election|president|parliament|minister|government|vote|political/.test(t)) return 'Politics';
-  if (/sanction|trade|tariff|oil|economy|market|central bank|currency/.test(t)) return 'Economics';
-  if (/talks|diplomat|summit|agreement|ambassador|foreign minister/.test(t)) return 'Diplomacy';
+type FeedSource = {
+  name: string;
+  url: string;
+};
+
+const FEEDS: FeedSource[] = [
+  { name: 'BBC News', url: 'https://feeds.bbci.co.uk/news/world/rss.xml' },
+  { name: 'Deutsche Welle', url: 'https://rss.dw.com/rdf/rss-en-all' },
+  { name: 'Al Jazeera', url: 'https://www.aljazeera.com/xml/rss/all.xml' },
+  { name: 'France 24', url: 'https://www.france24.com/en/rss' },
+  { name: 'The Guardian', url: 'https://www.theguardian.com/world/rss' },
+  { name: 'UN News', url: 'https://news.un.org/feed/subscribe/en/news/all/rss.xml' },
+  { name: 'ABC Australia', url: 'https://www.abc.net.au/news/feed/51120/rss.xml' },
+  { name: 'CNA', url: 'https://www.channelnewsasia.com/rssfeeds/8395986' },
+];
+
+function decodeXml(value: string): string {
+  return value
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function tagValue(block: string, tag: string): string {
+  const escaped = tag.replace(':', '\\:');
+  const match = block.match(new RegExp(`<${escaped}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${escaped}\\s*>`, 'i'));
+  return match ? decodeXml(match[1]) : '';
+}
+
+function categoryFor(title: string, description: string): string {
+  const text = `${title} ${description}`.toLowerCase();
+  if (/war|conflict|attack|missile|military|troops|airstrike|ceasefire|weapon|army|navy|drone|terror|border clash/.test(text)) return 'Conflict & Security';
+  if (/election|president|parliament|minister|government|vote|political|opposition party/.test(text)) return 'Politics';
+  if (/sanction|trade|tariff|oil|economy|market|central bank|currency|inflation/.test(text)) return 'Economics';
+  if (/talks|diplomat|summit|agreement|ambassador|foreign minister|peace deal/.test(text)) return 'Diplomacy';
   return 'World Affairs';
 }
 
-export async function GET() {
-  const endpoint =
-    'https://api.gdeltproject.org/api/v2/doc/doc?query=(war%20OR%20conflict%20OR%20diplomacy%20OR%20sanctions%20OR%20election%20OR%20military%20OR%20geopolitical)&mode=ArtList&format=json&maxrecords=50&sort=DateDesc&timespan=24h';
+function parseItems(xml: string, source: FeedSource): Article[] {
+  const blocks = xml.match(/<(?:item|entry)\b[\s\S]*?<\/(?:item|entry)\s*>/gi) ?? [];
 
-  try {
-    const response = await fetch(endpoint, {
-      headers: { Accept: 'application/json' },
-      // Next.js Data Cache: shared by requests handled by this deployment.
-      next: { revalidate: 300 },
-      signal: AbortSignal.timeout(15000),
-    });
+  return blocks.map((block, index) => {
+    const title = tagValue(block, 'title');
+    const description = tagValue(block, 'description') || tagValue(block, 'summary') || tagValue(block, 'content:encoded');
+    const linkTag = block.match(/<link\b[^>]*href=["']([^"']+)["'][^>]*\/?>/i);
+    const link = tagValue(block, 'link') || linkTag?.[1] || '';
+    const publishedAt = tagValue(block, 'pubDate') || tagValue(block, 'published') || tagValue(block, 'updated') || tagValue(block, 'dc:date');
+    const guid = tagValue(block, 'guid') || link || `${source.name}-${index}`;
+    const cleanTitle = title.trim();
+    if (!cleanTitle || !/^https?:\/\//i.test(link)) return null;
 
-    if (!response.ok) {
-      const retryAfter = response.headers.get('retry-after') ?? '60';
-      const status = response.status;
-      return NextResponse.json(
-        {
-          articles: [],
-          fetchedAt: new Date().toISOString(),
-          source: 'GDELT DOC API',
-          error: status === 429
-            ? 'GDELT is rate-limiting requests. The feed will retry after a cooldown.'
-            : `GDELT returned HTTP ${status}.`,
-          retryAfterSeconds: Number(retryAfter) || 60,
-          note: 'The server caches successful responses for five minutes to reduce upstream requests.',
-        },
-        {
-          status: 503,
-          headers: {
-            'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300',
-            'Retry-After': retryAfter,
-          },
-        },
-      );
-    }
-
-    const payload = await response.json();
-    const rawArticles = Array.isArray(payload.articles) ? payload.articles : [];
-
-    const articles: Article[] = rawArticles.map((a: any, i: number) => {
-      const title = String(a.title ?? 'Untitled report').replace(/\s+/g, ' ').trim();
-      const geo = inferLocation(title);
-      return {
-        id: `${a.url ?? 'article'}-${i}`,
-        title,
-        url: String(a.url ?? ''),
-        domain: String(a.domain ?? 'Unknown publisher'),
-        sourceCountry: String(a.sourcecountry ?? 'Unknown'),
-        language: String(a.language ?? 'Unknown'),
-        publishedAt: a.seendate ? String(a.seendate) : null,
-        image: a.socialimage ? String(a.socialimage) : null,
-        summary: 'Open the original publisher report for the full story. This platform displays discovery metadata, not the full article.',
-        category: categoryFor(title),
-        ...geo,
-      };
-    }).filter((a: Article) => a.url && a.title);
-
-    return NextResponse.json(
-      {
-        articles,
-        fetchedAt: new Date().toISOString(),
-        source: 'GDELT DOC API',
-        note: 'Discovery metadata only. Country matches are heuristic and are not verified incident coordinates.',
-      },
-      { headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' } },
-    );
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown network error';
-    return NextResponse.json(
-      {
-        articles: [],
-        fetchedAt: new Date().toISOString(),
-        source: 'GDELT DOC API',
-        error: `News provider connection failed: ${message}`,
-        note: 'This is a provider connection failure, not evidence that no geopolitical news exists.',
-      },
-      { status: 503, headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300' } },
-    );
-  }
+    const geo = inferLocation(cleanTitle);
+    return {
+      id: guid,
+      title: cleanTitle,
+      url: link,
+      domain: source.name,
+      sourceCountry: 'Unknown',
+      language: 'English',
+      publishedAt: publishedAt || null,
+      image: null,
+      summary: description || 'Open the original publisher report for the full story.',
+      category: categoryFor(cleanTitle, description),
+      ...geo,
+    } satisfies Article;
+  }).filter((article): article is Article => article !== null);
 }
 
-   
+async function fetchFeed(source: FeedSource): Promise<{ source: string; articles: Article[]; ok: boolean; error?: string }> {
+  try {
+    const response = await fetch(source.url, {
+      headers: {
+        Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*',
+        'User-Agent': 'GEO-EYE/0.2 (public news discovery; publisher attribution preserved)',
+      },
+      next: { revalidate: 300 },
+      signal: AbortSignal.timeout(7000),
+    });
