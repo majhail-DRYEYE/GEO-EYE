@@ -58,4 +58,4 @@ export function inferLocation(title: string) {
   };
 }
 
-}
+
