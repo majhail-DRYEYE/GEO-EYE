@@ -74,7 +74,8 @@ export async function GET() {
   const results = await Promise.all(FEEDS.map(([name, url]) => readFeed(name, url)));
   const unique = new Map<string, Article>();
   results.flatMap(r => r.articles).forEach(a => {
-    const key = a.url.split('?')[0].replace(/\\/$/, '').toLowerCase();
+   const cleanUrl = a.url.split('?')[0];
+const key = (cleanUrl.endsWith('/') ? cleanUrl.slice(0, -1) : cleanUrl).toLowerCase();
     if (!unique.has(key)) unique.set(key, a);
   });
   const articles = [...unique.values()].sort((a, b) =>
