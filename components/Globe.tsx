@@ -18,7 +18,15 @@ export default function Globe({ articles, onSelect }: { articles: Article[]; onS
       pointsData={points}
       pointLat="lat"
       pointLng="lng"
-      pointColor={() => '#ff665f'}
+      pointColor={(d: any) => {
+  switch (d.category) {
+    case 'Conflict & Security': return '#ff4545';
+    case 'Politics': return '#a78bfa';
+    case 'Diplomacy': return '#38bdf8';
+    case 'Economics': return '#fbbf24';
+    default: return '#34d399';
+  }
+}}
       pointRadius="size"
       pointAltitude={0.025}
       pointLabel={(d: any) => `<div style="background:#101a27;color:#fff;padding:8px 10px;border:1px solid #34465c;border-radius:8px;max-width:220px"><b>${String(d.title).replace(/[<>]/g,'')}</b><br/><small>${d.locationName} · inferred location</small></div>`}
