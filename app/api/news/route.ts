@@ -1,4 +1,41 @@
-  if (/election|president|parliament|minister|government|vote|political/i.test(s)) return 'Politics';
+  
+import { NextResponse } from 'next/server';
+import { inferLocation } from '@/lib/geo';
+import type { Article } from '@/lib/types';
+
+export const revalidate = 300;
+
+const FEEDS = [
+  ['BBC News', 'https://feeds.bbci.co.uk/news/world/rss.xml'],
+  ['Deutsche Welle', 'https://rss.dw.com/rdf/rss-en-all'],
+  ['Al Jazeera', 'https://www.aljazeera.com/xml/rss/all.xml'],
+  ['France 24', 'https://www.france24.com/en/rss'],
+  ['The Guardian', 'https://www.theguardian.com/world/rss'],
+  ['UN News', 'https://news.un.org/feed/subscribe/en/news/all/rss.xml'],
+  ['ABC Australia', 'https://www.abc.net.au/news/feed/51120/rss.xml'],
+  ['CNA', 'https://www.channelnewsasia.com/rssfeeds/8395986'],
+] as const;
+
+function textOf(s: string) {
+  return s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/\s+/g, ' ').trim();
+}
+
+function tag(s: string, name: string) {
+  const n = name.replace(':', '\\:');
+  const m = s.match(new RegExp('<' + n + '(?:\\s[^>]*)?>([\\s\\S]*?)<\\/' + n + '\\s*>', 'i'));
+  return m ? textOf(m[1]) : '';
+}
+
+function category(s: string) {
+  if (/war|conflict|attack|missile|military|troops|airstrike|ceasefire|army|navy|drone/i.test(s)) return 'Conflict & Security';
+if (/election|president|parliament|minister|government|vote|political/i.test(s)) return 'Politics';
   if (/sanction|trade|tariff|oil|economy|market|central bank|currency/i.test(s)) return 'Economics';
   if (/talks|diplomat|summit|agreement|ambassador|foreign minister/i.test(s)) return 'Diplomacy';
   return 'World Affairs';
