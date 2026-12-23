@@ -207,7 +207,7 @@ export default function Globe({
 
     // OrbitControls performs the globe's continuous apparent rotation.
     // Its update() method must be called on every animation frame.
-    controls.autoRotate = true;
+    controls.autoRotate = false;
     controls.autoRotateSpeed = 0.65;
     controls.enableDamping = true;
     controls.dampingFactor = 0.045;
@@ -245,6 +245,8 @@ export default function Globe({
       // OrbitControls auto-rotation only advances when update() is called.
       // Calling it on every frame is the missing part of the earlier setup.
       activeGlobe.controls().update();
+      // Directly rotate the complete globe scene.
+activeGlobe.scene().rotation.y += delta * 0.000018;
 
       // Add a very subtle independent drift to the cloud layer.
       if (cloudsRef.current) {
