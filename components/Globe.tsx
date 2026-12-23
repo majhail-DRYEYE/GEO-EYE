@@ -2,7 +2,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, useEffect, useState } from 'react';
 import type { Article } from '@/lib/types';
 
 const GlobeView = dynamic(() => import('react-globe.gl'), {
@@ -17,6 +17,28 @@ export default function Globe({
   onSelect: (a: Article) => void;
 }) {
   const globeRef = useRef<any>(null);
+
+  const [dimensions, setDimensions] = useState({
+    width: 900,
+    height: 560
+  });
+
+  // Keep globe dimensions responsive
+  useEffect(() => {
+    const updateDimensions = () => {
+      setDimensions({
+        width: Math.max(320, Math.min(window.innerWidth * 0.65, 950)),
+        height: Math.max(400, Math.min(window.innerHeight * 0.65, 560))
+      });
+    };
+
+    updateDimensions();
+    window.addEventListener('resize', updateDimensions);
+
+    return () => {
+      window.removeEventListener('resize', updateDimensions);
+    };
+  }, []);
 
   const points = useMemo(
     () =>
@@ -40,10 +62,8 @@ export default function Globe({
     const globe = globeRef.current;
     if (!globe) return;
 
-    // Resume the rendering loop
     globe.resumeAnimation();
 
-    // Configure camera controls
     const controls = globe.controls();
 
     controls.autoRotate = true;
@@ -55,7 +75,6 @@ export default function Globe({
     controls.minDistance = 150;
     controls.maxDistance = 450;
 
-    // Initial camera position
     globe.pointOfView(
       {
         lat: 22,
@@ -67,7 +86,6 @@ export default function Globe({
 
     controls.update();
 
-    // Optimise GPU resolution
     globe.renderer().setPixelRatio(
       Math.min(window.devicePixelRatio || 1, 1.5)
     );
@@ -77,62 +95,50 @@ export default function Globe({
     switch (d.category) {
       case 'Conflict & Security':
         return '#ff4545';
-
       case 'Politics':
         return '#a78bfa';
-
       case 'Diplomacy':
         return '#38bdf8';
-
       case 'Economics':
         return '#fbbf24';
-
       default:
         return '#34d399';
     }
   };
 
-  const width =
-    typeof window === 'undefined'
-      ? 900
-      : Math.min(window.innerWidth * 0.65, 950);
-
-  const height =
-    typeof window === 'undefined'
-      ? 560
-      : Math.min(window.innerHeight * 0.65, 560);
-
   return (
     <div className="globe-wrap">
       <GlobeView
         ref={globeRef}
+        width={dimensions.width}
+        height={dimensions.height}
 
-        width={width}
-        height={height}
-
-        // High-quality Earth surface
+        // Earth texture
         globeImageUrl="https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-blue-marble.jpg"
 
-        backgroundColor="rgba(0,0,0,0)"
+        // Space background
+        backgroundImageUrl="https://cdn.jsdelivr.net/npm/three-globe/example/img/night-sky.png"
+        backgroundColor="#02040b"
 
-        // Atmospheric appearance
+        // Atmosphere
         showAtmosphere={true}
         atmosphereColor="#4da6ff"
         atmosphereAltitude={0.15}
 
-        // Rendering quality
-        globeCurvatureResolution={4}
+        // Higher surface curvature for smoother globe geometry
+        globeCurvatureResolution={12}
 
+        // Rendering
         rendererConfig={{
           antialias: true,
-          alpha: true,
+          alpha: false,
           powerPreference: 'high-performance'
         }}
 
         animateIn={true}
         waitForGlobeReady={true}
 
-        // News location markers
+        // News markers
         pointsData={points}
         pointLat="lat"
         pointLng="lng"
@@ -140,12 +146,10 @@ export default function Globe({
         pointRadius={0.35}
         pointAltitude={0.025}
         pointResolution={10}
-
         pointLabel={(d: any) =>
           `${d.title} — ${d.domain} — Inferred location`
         }
 
-        // Keep markers individually clickable
         pointsMerge={false}
         pointsTransitionDuration={500}
 
@@ -161,5 +165,4 @@ export default function Globe({
     </div>
   );
 }
-
 
