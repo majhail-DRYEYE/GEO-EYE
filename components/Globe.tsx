@@ -190,7 +190,8 @@ export default function Globe({
     }
   };
 
-  // Camera controls: continuous rotation with a strict zoom range.
+  // Reliable camera rotation and hard zoom limits.
+  // Rotate the camera itself instead of repeatedly calling pointOfView().
   const handleGlobeReady = useCallback(() => {
     const globe = globeRef.current;
     if (!globe) return;
@@ -205,45 +206,32 @@ export default function Globe({
     const radius = globe.getGlobeRadius();
 
     controls.enabled = true;
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
+    controls.autoRotate = false;
+    controls.enableDamping = false;
     controls.enableZoom = true;
     controls.enablePan = false;
 
-    // Hard camera limits: prevent the globe becoming a tiny dot.
-    controls.minDistance = radius * 1.35;
-    controls.maxDistance = radius * 1.85;
+    // Enforce a close viewing range in OrbitControls.
+    const minDistance = radius * 1.35;
+    const maxDistance = radius * 1.75;
+    controls.minDistance = minDistance;
+    controls.maxDistance = maxDistance;
 
-    let longitude = 15;
-    const latitude = 22;
-    let interacting = false;
-    let previousTime = 0;
-
+    // Altitude is measured in globe radii above the surface.
     globe.pointOfView(
-      { lat: latitude, lng: longitude, altitude: 0.65 },
+      { lat: 22, lng: 15, altitude: 0.55 },
       0
     );
+    controls.update();
 
     if (animationRef.current !== null) {
       cancelAnimationFrame(animationRef.current);
       animationRef.current = null;
     }
 
-    const onInteractionStart = () => {
-      interacting = true;
-    };
-
-    const onInteractionEnd = () => {
-      interacting = false;
-      const view = globe.pointOfView();
-
-      if (view && Number.isFinite(view.lng)) {
-        longitude = view.lng;
-      }
-    };
-
-    controls.addEventListener('start', onInteractionStart);
-    controls.addEventListener('end', onInteractionEnd);
+    const worldUp = new THREE.Vector3(0, 1, 0);
+    const radiansPerSecond = (2 * Math.PI) / 10;
+    let previousTime = 0;
 
     const animate = (time: number) => {
       if (!globeRef.current) {
@@ -251,58 +239,43 @@ export default function Globe({
         return;
       }
 
-      const delta = previousTime
-        ? Math.min(time - previousTime, 50)
+      const deltaSeconds = previousTime
+        ? Math.min((time - previousTime) / 1000, 0.05)
         : 0;
-
       previousTime = time;
 
-      if (!interacting) {
-        // 360 degrees per 10 seconds.
-        longitude = (longitude + delta * 0.036) % 360;
-
-        // Preserve the user's zoom level while rotating.
-        const currentView = globe.pointOfView();
-        const currentAltitude = Number.isFinite(currentView?.altitude)
-          ? currentView.altitude
-          : 0.65;
-
-        const safeAltitude = Math.max(
-          0.35,
-          Math.min(currentAltitude, 0.85)
-        );
-
-        globe.pointOfView(
-          {
-            lat: latitude,
-            lng: longitude,
-            altitude: safeAltitude
-          },
-          0
-        );
-      }
-
-      // Enforce the camera distance even if controls behave unexpectedly.
       const camera = globe.camera();
       const target = controls.target;
       const offset = camera.position.clone().sub(target);
       const distance = offset.length();
-      const maxDistance = radius * 1.85;
 
-      if (distance > maxDistance) {
-        offset.setLength(maxDistance);
-        camera.position.copy(target).add(offset);
-        controls.update();
+      // Clamp every frame, including cameras already zoomed far away.
+      const clampedDistance = Math.max(
+        minDistance,
+        Math.min(maxDistance, distance)
+      );
+      if (distance > 0) {
+        offset.setLength(clampedDistance);
+      } else {
+        offset.set(0, 0, clampedDistance);
       }
+
+      // One complete 360-degree revolution every 10 seconds.
+      offset.applyAxisAngle(
+        worldUp,
+        -radiansPerSecond * deltaSeconds
+      );
+      camera.position.copy(target).add(offset);
+      camera.lookAt(target);
+      controls.update();
 
       animationRef.current = requestAnimationFrame(animate);
     };
 
     animationRef.current = requestAnimationFrame(animate);
 
-    // Preserve the transparent cloud layer.
+    // Preserve the existing transparent cloud layer.
     const loader = new THREE.TextureLoader();
-
     loader.load(
       'https://clouds.matteason.co.uk/images/2048x1024/clouds-alpha.png',
       texture => {
@@ -316,14 +289,12 @@ export default function Globe({
           96,
           96
         );
-
         const material = new THREE.MeshPhongMaterial({
           map: texture,
           transparent: true,
           opacity: 0.20,
           depthWrite: false
         });
-
         const clouds = new THREE.Mesh(geometry, material);
         globe.scene().add(clouds);
         cloudsRef.current = clouds;
@@ -334,8 +305,7 @@ export default function Globe({
       }
     );
   }, []);
- 
-  
+
   // Clean up animation and cloud resources.
   useEffect(() => {
     return () => {
