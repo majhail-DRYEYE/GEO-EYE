@@ -205,9 +205,10 @@ export default function Globe({
     const controls = globe.controls();
     controls.enabled = true;
 
-    // Disable OrbitControls auto-rotation. The globe scene itself is
-    // rotated below, which avoids relying on the controls update cycle.
-    controls.autoRotate = false;
+    // OrbitControls performs the globe's continuous apparent rotation.
+    // Its update() method must be called on every animation frame.
+    controls.autoRotate = true;
+    controls.autoRotateSpeed = 0.65;
     controls.enableDamping = true;
     controls.dampingFactor = 0.045;
     controls.enableZoom = true;
@@ -241,10 +242,9 @@ export default function Globe({
         : 16;
       previousTime = time;
 
-      // Rotate the complete globe scene: Earth, country borders,
-      // country labels, conflict rings and news markers stay together.
-      // This does not depend on OrbitControls auto-rotation.
-      activeGlobe.scene().rotation.y += delta * 0.000035;
+      // OrbitControls auto-rotation only advances when update() is called.
+      // Calling it on every frame is the missing part of the earlier setup.
+      activeGlobe.controls().update();
 
       // Add a very subtle independent drift to the cloud layer.
       if (cloudsRef.current) {
