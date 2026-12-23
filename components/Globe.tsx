@@ -31,9 +31,9 @@ export default function Globe({
   const globeRef = useRef<any>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
+  const animationRef = useRef<number | null>(null);
   const cloudsRef = useRef<THREE.Mesh | null>(null);
-  const rotationAnimationRef = useRef<number | null>(null);
-  const cloudAnimationRef = useRef<number | null>(null);
+  const cloudTextureRef = useRef<THREE.Texture | null>(null);
 
   const [dimensions, setDimensions] = useState({
     width: 900,
@@ -43,8 +43,7 @@ export default function Globe({
   const [countryFeatures, setCountryFeatures] =
     useState<CountryFeature[]>([]);
 
-  const [hoveredCountry, setHoveredCountry] =
-    useState<any>(null);
+  const [hoveredCountry, setHoveredCountry] = useState<any>(null);
 
   // Load country boundaries
   useEffect(() => {
@@ -78,7 +77,7 @@ export default function Globe({
     return () => controller.abort();
   }, []);
 
-  // Responsive globe dimensions
+  // Responsive sizing
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -88,7 +87,6 @@ export default function Globe({
       if (!rect || rect.width <= 0) return;
 
       const width = Math.floor(rect.width);
-
       const height = Math.max(
         320,
         Math.floor(
@@ -152,45 +150,7 @@ export default function Globe({
     }
   };
 
-  // Rotate the entire globe scene directly.
-  // This avoids dependence on OrbitControls autoRotate.
-  const startGlobeRotation = () => {
-    const globe = globeRef.current;
-
-    if (!globe || rotationAnimationRef.current !== null) {
-      return;
-    }
-
-    let previousTime = 0;
-
-    const animate = (time: number) => {
-      const activeGlobe = globeRef.current;
-
-      if (!activeGlobe) {
-        rotationAnimationRef.current = null;
-        return;
-      }
-
-      const scene = activeGlobe.scene();
-
-      const delta = previousTime
-        ? Math.min(time - previousTime, 50)
-        : 16;
-
-      previousTime = time;
-
-      // Approximately 1 degree per second
-      scene.rotation.y += delta * 0.000018;
-
-      rotationAnimationRef.current =
-        requestAnimationFrame(animate);
-    };
-
-    rotationAnimationRef.current =
-      requestAnimationFrame(animate);
-  };
-
-  // Globe initialisation
+  // Initialise globe, camera rotation and surface
   const handleGlobeReady = () => {
     const globe = globeRef.current;
     if (!globe) return;
@@ -200,21 +160,23 @@ export default function Globe({
     const renderer = globe.renderer();
 
     renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, 1.75)
+      Math.min(window.devicePixelRatio || 1, 2)
     );
 
     const controls = globe.controls();
 
-    // Manual scene rotation is used instead of autoRotate.
-    controls.autoRotate = false;
+    // Continuous camera rotation
+    controls.enabled = true;
+    controls.autoRotate = true;
+    controls.autoRotateSpeed = 0.7;
     controls.enableDamping = true;
-    controls.dampingFactor = 0.06;
+    controls.dampingFactor = 0.045;
     controls.enableZoom = true;
     controls.enablePan = false;
     controls.minDistance = 125;
     controls.maxDistance = 450;
 
-    // Initial camera position
+    // Initial camera view
     globe.pointOfView(
       {
         lat: 22,
@@ -226,101 +188,113 @@ export default function Globe({
 
     controls.update();
 
-    // Start continuous globe rotation
-    startGlobeRotation();
-
-    // Preserve the country bump effect
+    // Improve the Earth surface material
     const earthMaterial =
       globe.globeMaterial() as THREE.MeshPhongMaterial;
 
-    earthMaterial.color.set('#858b91');
-    earthMaterial.bumpScale = 3.5;
-    earthMaterial.shininess = 5;
+    earthMaterial.color.set('#c0c5c9');
+    earthMaterial.shininess = 7;
+    earthMaterial.bumpScale = 1.8;
 
-    // Avoid duplicate cloud layers
-    if (cloudsRef.current) return;
+    if (earthMaterial.map) {
+      earthMaterial.map.colorSpace = THREE.SRGBColorSpace;
+      earthMaterial.map.needsUpdate = true;
+    }
 
-    // Separate transparent cloud layer
-    const loader = new THREE.TextureLoader();
+    earthMaterial.needsUpdate = true;
 
-    loader.load(
-      'https://clouds.matteason.co.uk/images/2048x1024/clouds-alpha.png',
+    // Keep the animation loop updating camera controls.
+    // OrbitControls auto-rotation needs update() calls.
+    if (animationRef.current !== null) {
+      cancelAnimationFrame(animationRef.current);
+    }
 
-      texture => {
-        if (!globeRef.current) {
-          texture.dispose();
-          return;
-        }
+    let previousTime = 0;
 
-        texture.colorSpace = THREE.SRGBColorSpace;
+    const animate = (time: number) => {
+      const activeGlobe = globeRef.current;
 
-        const geometry = new THREE.SphereGeometry(
-          globe.getGlobeRadius() * 1.004,
-          128,
-          128
-        );
+      if (!activeGlobe) {
+        animationRef.current = null;
+        return;
+      }
 
-        const material = new THREE.MeshPhongMaterial({
-          map: texture,
-          transparent: true,
-          opacity: 0.38,
-          depthWrite: false
-        });
+      const delta = previousTime
+        ? Math.min(time - previousTime, 50)
+        : 16;
 
-        const clouds = new THREE.Mesh(
-          geometry,
-          material
-        );
+      previousTime = time;
 
-        globe.scene().add(clouds);
-        cloudsRef.current = clouds;
+      const activeControls = activeGlobe.controls();
 
-        // Independent cloud movement
-        let previousCloudTime = 0;
+      // Pass elapsed seconds for frame-rate-independent rotation.
+      activeControls.update(delta / 1000);
 
-        const animateClouds = (time: number) => {
-          const activeClouds = cloudsRef.current;
+      // Slowly move the cloud layer independently.
+      if (cloudsRef.current) {
+        cloudsRef.current.rotation.y += delta * 0.000004;
+      }
 
-          if (!activeClouds) {
-            cloudAnimationRef.current = null;
+      animationRef.current =
+        requestAnimationFrame(animate);
+    };
+
+    animationRef.current =
+      requestAnimationFrame(animate);
+
+    // Load transparent cloud texture
+    if (!cloudsRef.current) {
+      const loader = new THREE.TextureLoader();
+
+      loader.load(
+        'https://clouds.matteason.co.uk/images/2048x1024/clouds-alpha.png',
+
+        texture => {
+          if (!globeRef.current || cloudsRef.current) {
+            texture.dispose();
             return;
           }
 
-          const delta = previousCloudTime
-            ? Math.min(time - previousCloudTime, 50)
-            : 16;
+          texture.colorSpace = THREE.SRGBColorSpace;
+          cloudTextureRef.current = texture;
 
-          previousCloudTime = time;
+          const geometry = new THREE.SphereGeometry(
+            globe.getGlobeRadius() * 1.004,
+            128,
+            128
+          );
 
-          activeClouds.rotation.y += delta * 0.000006;
+          const material = new THREE.MeshPhongMaterial({
+            map: texture,
+            transparent: true,
+            opacity: 0.3,
+            depthWrite: false
+          });
 
-          cloudAnimationRef.current =
-            requestAnimationFrame(animateClouds);
-        };
+          const clouds = new THREE.Mesh(
+            geometry,
+            material
+          );
 
-        cloudAnimationRef.current =
-          requestAnimationFrame(animateClouds);
-      },
+          globe.scene().add(clouds);
+          cloudsRef.current = clouds;
+        },
 
-      undefined,
+        undefined,
 
-      error => {
-        console.error('Cloud texture failed:', error);
-      }
-    );
+        error => {
+          console.error('Cloud texture failed:', error);
+        }
+      );
+    }
   };
 
-  // Clean up animation loops and cloud resources
+  // Cleanup animation and cloud resources
   useEffect(() => {
     return () => {
-      if (rotationAnimationRef.current !== null) {
-        cancelAnimationFrame(rotationAnimationRef.current);
-        rotationAnimationRef.current = null;
-      }
-
-      if (cloudAnimationRef.current !== null) {
-        cancelAnimationFrame(cloudAnimationRef.current);
-        cloudAnimationRef.current = null;
+      if (animationRef.current !== null) {
+        cancelAnimationFrame(animationRef.current);
+        animationRef.current = null;
       }
 
       const clouds = cloudsRef.current;
@@ -332,11 +306,12 @@ export default function Globe({
         const material =
           clouds.material as THREE.MeshPhongMaterial;
 
-        material.map?.dispose();
         material.dispose();
-
         cloudsRef.current = null;
       }
+
+      cloudTextureRef.current?.dispose();
+      cloudTextureRef.current = null;
     };
   }, []);
 
@@ -359,22 +334,22 @@ export default function Globe({
         width={dimensions.width}
         height={dimensions.height}
 
-        // Existing terrestrial surface
-        globeImageUrl="https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-blue-marble.jpg"
+        // High-resolution satellite-style Earth surface
+        globeImageUrl="https://upload.wikimedia.org/wikipedia/commons/0/04/Solarsystemscope_texture_8k_earth_daymap.jpg"
 
-        // Keep geographical bump and relief
+        // Retain geographical relief
         bumpImageUrl="https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-topology.png"
 
-        // Dark space background
+        // Space background
         backgroundImageUrl="https://cdn.jsdelivr.net/npm/three-globe/example/img/night-sky.png"
         backgroundColor="#02040b"
 
-        // Blue atmospheric edge
+        // Atmospheric glow
         showAtmosphere={true}
         atmosphereColor="#397fc1"
         atmosphereAltitude={0.13}
 
-        globeCurvatureResolution={3}
+        globeCurvatureResolution={4}
 
         rendererConfig={{
           antialias: true,
@@ -385,7 +360,7 @@ export default function Globe({
         animateIn={true}
         waitForGlobeReady={true}
 
-        // Country outlines
+        // Country outlines and raised boundaries
         polygonsData={countryFeatures}
         polygonGeoJsonGeometry="geometry"
 
@@ -432,7 +407,7 @@ export default function Globe({
         labelAltitude={0.012}
         labelResolution={2}
 
-        // Conflict rings
+        // Conflict signal rings
         ringsData={conflictSignals}
         ringLat="lat"
         ringLng="lng"
