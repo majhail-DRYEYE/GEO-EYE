@@ -37,6 +37,7 @@ export default function Globe({
 
   const [countryFeatures, setCountryFeatures] = useState<CountryFeature[]>([]);
   const [hoveredCountry, setHoveredCountry] = useState<any>(null);
+  const [earthTexture, setEarthTexture] = useState<string | null>(null);
 
   // Load actual country boundary data
   useEffect(() => {
@@ -69,6 +70,37 @@ export default function Globe({
 
     return () => controller.abort();
   }, []);
+  useEffect(() => {
+  const image = new Image();
+  image.crossOrigin = 'anonymous';
+
+  image.onload = () => {
+    const canvas = document.createElement('canvas');
+
+    canvas.width = 4096;
+    canvas.height = 2048;
+
+    const ctx = canvas.getContext('2d');
+
+    if (!ctx) return;
+
+    ctx.filter = 'brightness(0.48) contrast(1.18) saturate(0.65)';
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+    try {
+      setEarthTexture(canvas.toDataURL('image/jpeg', 0.94));
+    } catch (error) {
+      console.error('Earth texture processing failed:', error);
+    }
+  };
+
+  image.onerror = () => {
+    console.error('Could not load high-resolution Earth texture');
+  };
+
+  image.src =
+    'https://upload.wikimedia.org/wikipedia/commons/0/04/Solarsystemscope_texture_8k_earth_daymap.jpg';
+}, []);
 
   // Fit globe to its actual container
   useEffect(() => {
@@ -176,7 +208,10 @@ export default function Globe({
         height={dimensions.height}
 
         // Dark Earth texture
-        globeImageUrl="https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-dark.jpg"
+        globeImageUrl={
+  earthTexture ||
+  'https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-dark.jpg'
+}
 
         // Space background
         backgroundImageUrl="https://cdn.jsdelivr.net/npm/three-globe/example/img/night-sky.png"
