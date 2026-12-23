@@ -190,7 +190,7 @@ export default function Globe({
     }
   };
 
-  // Continuous globe rotation using react-globe.gl camera API.
+  // Camera controls: continuous rotation with a strict zoom range.
   const handleGlobeReady = useCallback(() => {
     const globe = globeRef.current;
     if (!globe) return;
@@ -202,25 +202,25 @@ export default function Globe({
     );
 
     const controls = globe.controls();
+    const radius = globe.getGlobeRadius();
 
     controls.enabled = true;
-    controls.autoRotate = false;
-    controls.enableDamping = false;
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
     controls.enableZoom = true;
     controls.enablePan = false;
 
-    // Keep the globe large and prevent extreme zoom-out.
-    const radius = globe.getGlobeRadius();
+    // Hard camera limits: prevent the globe becoming a tiny dot.
     controls.minDistance = radius * 1.35;
-    controls.maxDistance = radius * 1.75;
+    controls.maxDistance = radius * 1.85;
 
-    // Start with a close, stable view.
     let longitude = 15;
     const latitude = 22;
-    const altitude = 0.65;
+    let interacting = false;
+    let previousTime = 0;
 
     globe.pointOfView(
-      { lat: latitude, lng: longitude, altitude },
+      { lat: latitude, lng: longitude, altitude: 0.65 },
       0
     );
 
@@ -229,20 +229,16 @@ export default function Globe({
       animationRef.current = null;
     }
 
-    let previousTime = 0;
-    let interacting = false;
-
     const onInteractionStart = () => {
       interacting = true;
     };
 
     const onInteractionEnd = () => {
       interacting = false;
+      const view = globe.pointOfView();
 
-      // Resume from the user's manually selected longitude.
-      const currentView = globe.pointOfView();
-      if (currentView && Number.isFinite(currentView.lng)) {
-        longitude = currentView.lng;
+      if (view && Number.isFinite(view.lng)) {
+        longitude = view.lng;
       }
     };
 
@@ -262,17 +258,41 @@ export default function Globe({
       previousTime = time;
 
       if (!interacting) {
-        // 360 degrees in 10 seconds = 36 degrees per second.
+        // 360 degrees per 10 seconds.
         longitude = (longitude + delta * 0.036) % 360;
+
+        // Preserve the user's zoom level while rotating.
+        const currentView = globe.pointOfView();
+        const currentAltitude = Number.isFinite(currentView?.altitude)
+          ? currentView.altitude
+          : 0.65;
+
+        const safeAltitude = Math.max(
+          0.35,
+          Math.min(currentAltitude, 0.85)
+        );
 
         globe.pointOfView(
           {
             lat: latitude,
             lng: longitude,
-            altitude
+            altitude: safeAltitude
           },
           0
         );
+      }
+
+      // Enforce the camera distance even if controls behave unexpectedly.
+      const camera = globe.camera();
+      const target = controls.target;
+      const offset = camera.position.clone().sub(target);
+      const distance = offset.length();
+      const maxDistance = radius * 1.85;
+
+      if (distance > maxDistance) {
+        offset.setLength(maxDistance);
+        camera.position.copy(target).add(offset);
+        controls.update();
       }
 
       animationRef.current = requestAnimationFrame(animate);
@@ -280,7 +300,7 @@ export default function Globe({
 
     animationRef.current = requestAnimationFrame(animate);
 
-    // Preserve the existing transparent cloud layer.
+    // Preserve the transparent cloud layer.
     const loader = new THREE.TextureLoader();
 
     loader.load(
@@ -292,7 +312,7 @@ export default function Globe({
         }
 
         const geometry = new THREE.SphereGeometry(
-          globe.getGlobeRadius() * 1.003,
+          radius * 1.003,
           96,
           96
         );
@@ -314,6 +334,7 @@ export default function Globe({
       }
     );
   }, []);
+ 
   
   // Clean up animation and cloud resources.
   useEffect(() => {
