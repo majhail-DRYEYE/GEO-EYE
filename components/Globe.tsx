@@ -192,39 +192,49 @@ export default function Globe({
 
   // Reliable camera rotation and hard zoom limits.
   // Rotate the camera itself instead of repeatedly calling pointOfView().
-  const handleGlobeReady = useCallback(() => {
+   const handleGlobeReady = useCallback(() => {
     const globe = globeRef.current;
     if (!globe) return;
 
     globe.resumeAnimation();
 
-    globe.renderer().setPixelRatio(
+    const renderer = globe.renderer();
+    renderer.setPixelRatio(
       Math.min(window.devicePixelRatio || 1, 2)
     );
 
     const controls = globe.controls();
     const radius = globe.getGlobeRadius();
 
+    // Native OrbitControls: no competing camera animation.
     controls.enabled = true;
-    controls.autoRotate = false;
+    controls.autoRotate = true;
+    controls.autoRotateSpeed = 6;
     controls.enableDamping = false;
-    controls.enableZoom = true;
+    controls.enableRotate = true;
     controls.enablePan = false;
 
-    // Enforce a close viewing range in OrbitControls.
-    const minDistance = radius * 1.35;
-    const maxDistance = radius * 1.75;
-    controls.minDistance = minDistance;
-    controls.maxDistance = maxDistance;
+    // Temporarily disable zoom to prevent the globe
+    // from shrinking into a tiny dot.
+    controls.enableZoom = false;
 
-    // Altitude is measured in globe radii above the surface.
+    controls.minDistance = radius * 1.35;
+    controls.maxDistance = radius * 1.75;
+
+    // Set the initial viewing position.
     globe.pointOfView(
-      { lat: 22, lng: 15, altitude: 0.55 },
+      {
+        lat: 22,
+        lng: 15,
+        altitude: 0.55
+      },
       0
     );
-    controls.update();
 
-    if (animationRef.current !== null) {
+    controls.update();
+  }, []);
+
+      if (animationRef.current !== null) {
       cancelAnimationFrame(animationRef.current);
       animationRef.current = null;
     }
