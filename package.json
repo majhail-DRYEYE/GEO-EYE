@@ -24,8 +24,9 @@
   "@types/three": "0.186.0",
   "typescript": "^5.7.2"
 }, 
-  "overrides": {
+"overrides": {
+  "globe.gl": {
     "three": "0.186.1"
-  }
+  }, 
 }
 
