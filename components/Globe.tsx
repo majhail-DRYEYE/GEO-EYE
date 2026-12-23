@@ -3,7 +3,7 @@
 
 import dynamic from 'next/dynamic';
 import * as THREE from 'three';
-import { useMemo, useRef, useEffect, useState } from 'react';
+import { useMemo, useRef, useEffect, useState, useCallback } from 'react';
 import type { Article } from '@/lib/types';
 import { countries } from '@/lib/geo';
 
@@ -30,22 +30,65 @@ export default function Globe({
 }) {
   const globeRef = useRef<any>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-
   const animationRef = useRef<number | null>(null);
   const cloudsRef = useRef<THREE.Mesh | null>(null);
-  const cloudTextureRef = useRef<THREE.Texture | null>(null);
 
   const [dimensions, setDimensions] = useState({
     width: 900,
     height: 560
   });
 
-  const [countryFeatures, setCountryFeatures] =
-    useState<CountryFeature[]>([]);
-
+  const [countryFeatures, setCountryFeatures] = useState<CountryFeature[]>([]);
   const [hoveredCountry, setHoveredCountry] = useState<any>(null);
+  const [earthTexture, setEarthTexture] = useState<string | null>(null);
 
-  // Load country boundaries
+  // Load and darken the satellite Earth texture.
+  useEffect(() => {
+    let cancelled = false;
+    const image = new Image();
+    image.crossOrigin = 'anonymous';
+
+    image.onload = () => {
+      if (cancelled) return;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 4096;
+      canvas.height = 2048;
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      // Dark satellite appearance with visible terrain.
+      ctx.filter = 'brightness(0.43) contrast(1.32) saturate(0.62)';
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      ctx.filter = 'none';
+
+      // Subtle cool dark grading, without hiding terrain.
+      ctx.fillStyle = 'rgba(3, 12, 24, 0.20)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      try {
+        if (!cancelled) {
+          setEarthTexture(canvas.toDataURL('image/jpeg', 0.94));
+        }
+      } catch (error) {
+        console.error('Earth texture processing failed:', error);
+      }
+    };
+
+    image.onerror = () => {
+      console.error('Satellite Earth texture failed to load.');
+    };
+
+    image.src =
+      'https://upload.wikimedia.org/wikipedia/commons/0/04/Solarsystemscope_texture_8k_earth_daymap.jpg';
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Load country boundaries.
   useEffect(() => {
     const controller = new AbortController();
 
@@ -77,7 +120,7 @@ export default function Globe({
     return () => controller.abort();
   }, []);
 
-  // Responsive sizing
+  // Responsive globe dimensions.
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -93,7 +136,7 @@ export default function Globe({
           Math.min(
             rect.height || 560,
             width * 0.82,
-            window.innerHeight * 0.72,
+            window.innerHeight * 0.78,
             680
           )
         )
@@ -103,11 +146,10 @@ export default function Globe({
     });
 
     observer.observe(container);
-
     return () => observer.disconnect();
   }, []);
 
-  // Valid news coordinates
+  // Valid news coordinates.
   const points = useMemo(
     () =>
       articles
@@ -126,7 +168,6 @@ export default function Globe({
     [articles]
   );
 
-  // Conflict signals
   const conflictSignals = useMemo(
     () =>
       points.filter(
@@ -150,25 +191,21 @@ export default function Globe({
     }
   };
 
-  // Initialise globe, camera rotation and surface
-  const handleGlobeReady = () => {
+  // Start a continuous camera animation.
+  const handleGlobeReady = useCallback(() => {
     const globe = globeRef.current;
     if (!globe) return;
 
     globe.resumeAnimation();
 
     const renderer = globe.renderer();
-
     renderer.setPixelRatio(
       Math.min(window.devicePixelRatio || 1, 2)
     );
 
     const controls = globe.controls();
-
-    // Continuous camera rotation
     controls.enabled = true;
-    controls.autoRotate = true;
-    controls.autoRotateSpeed = 0.7;
+    controls.autoRotate = false;
     controls.enableDamping = true;
     controls.dampingFactor = 0.045;
     controls.enableZoom = true;
@@ -176,7 +213,6 @@ export default function Globe({
     controls.minDistance = 125;
     controls.maxDistance = 450;
 
-    // Initial camera view
     globe.pointOfView(
       {
         lat: 22,
@@ -188,28 +224,14 @@ export default function Globe({
 
     controls.update();
 
-    // Improve the Earth surface material
-    const earthMaterial =
-      globe.globeMaterial() as THREE.MeshPhongMaterial;
-
-    earthMaterial.color.set('#c0c5c9');
-    earthMaterial.shininess = 7;
-    earthMaterial.bumpScale = 1.8;
-
-    if (earthMaterial.map) {
-      earthMaterial.map.colorSpace = THREE.SRGBColorSpace;
-      earthMaterial.map.needsUpdate = true;
-    }
-
-    earthMaterial.needsUpdate = true;
-
-    // Keep the animation loop updating camera controls.
-    // OrbitControls auto-rotation needs update() calls.
     if (animationRef.current !== null) {
       cancelAnimationFrame(animationRef.current);
     }
 
     let previousTime = 0;
+
+    const axis = new THREE.Vector3(0, 1, 0);
+    const offset = new THREE.Vector3();
 
     const animate = (time: number) => {
       const activeGlobe = globeRef.current;
@@ -226,70 +248,67 @@ export default function Globe({
       previousTime = time;
 
       const activeControls = activeGlobe.controls();
+      const camera = activeGlobe.camera();
 
-      // Pass elapsed seconds for frame-rate-independent rotation.
-      activeControls.update(delta / 1000);
+      // Keep the camera orbiting around the globe.
+      offset.copy(camera.position).sub(activeControls.target);
+      offset.applyAxisAngle(axis, delta * 0.000035);
+      camera.position.copy(activeControls.target).add(offset);
+      camera.lookAt(activeControls.target);
 
-      // Slowly move the cloud layer independently.
-      if (cloudsRef.current) {
-        cloudsRef.current.rotation.y += delta * 0.000004;
-      }
+      activeControls.update();
 
-      animationRef.current =
-        requestAnimationFrame(animate);
+      animationRef.current = requestAnimationFrame(animate);
     };
 
-    animationRef.current =
-      requestAnimationFrame(animate);
+    animationRef.current = requestAnimationFrame(animate);
 
-    // Load transparent cloud texture
-    if (!cloudsRef.current) {
-      const loader = new THREE.TextureLoader();
+    // Add a subtle transparent cloud layer.
+    const loader = new THREE.TextureLoader();
 
-      loader.load(
-        'https://clouds.matteason.co.uk/images/2048x1024/clouds-alpha.png',
-
-        texture => {
-          if (!globeRef.current || cloudsRef.current) {
-            texture.dispose();
-            return;
-          }
-
-          texture.colorSpace = THREE.SRGBColorSpace;
-          cloudTextureRef.current = texture;
-
-          const geometry = new THREE.SphereGeometry(
-            globe.getGlobeRadius() * 1.004,
-            128,
-            128
-          );
-
-          const material = new THREE.MeshPhongMaterial({
-            map: texture,
-            transparent: true,
-            opacity: 0.3,
-            depthWrite: false
-          });
-
-          const clouds = new THREE.Mesh(
-            geometry,
-            material
-          );
-
-          globe.scene().add(clouds);
-          cloudsRef.current = clouds;
-        },
-
-        undefined,
-
-        error => {
-          console.error('Cloud texture failed:', error);
+    loader.load(
+      'https://clouds.matteason.co.uk/images/2048x1024/clouds-alpha.png',
+      texture => {
+        if (!globeRef.current || cloudsRef.current) {
+          texture.dispose();
+          return;
         }
-      );
-    }
-  };
 
-  // Cleanup animation and cloud resources
+        const geometry = new THREE.SphereGeometry(
+          globe.getGlobeRadius() * 1.003,
+          96,
+          96
+        );
+
+        const material = new THREE.MeshPhongMaterial({
+          map: texture,
+          transparent: true,
+          opacity: 0.20,
+          depthWrite: false
+        });
+
+        const clouds = new THREE.Mesh(geometry, material);
+        globe.scene().add(clouds);
+        cloudsRef.current = clouds;
+
+        // Clouds drift independently of the camera.
+        const rotateClouds = () => {
+          if (cloudsRef.current) {
+            cloudsRef.current.rotation.y += 0.000025;
+            requestAnimationFrame(rotateClouds);
+          }
+        };
+
+        requestAnimationFrame(rotateClouds);
+      },
+      undefined,
+      error => {
+        console.error('Cloud texture failed:', error);
+      }
+    );
+  }, []);
+
+  // Clean up animation and cloud resources.
   useEffect(() => {
     return () => {
       if (animationRef.current !== null) {
@@ -303,15 +322,12 @@ export default function Globe({
         clouds.parent?.remove(clouds);
         clouds.geometry.dispose();
 
-        const material =
-          clouds.material as THREE.MeshPhongMaterial;
-
+        const material = clouds.material as THREE.MeshPhongMaterial;
+        material.map?.dispose();
         material.dispose();
+
         cloudsRef.current = null;
       }
-
-      cloudTextureRef.current?.dispose();
-      cloudTextureRef.current = null;
     };
   }, []);
 
@@ -334,22 +350,25 @@ export default function Globe({
         width={dimensions.width}
         height={dimensions.height}
 
-        // High-resolution satellite-style Earth surface
-        globeImageUrl="https://upload.wikimedia.org/wikipedia/commons/0/04/Solarsystemscope_texture_8k_earth_daymap.jpg"
+        // Darkened high-resolution satellite surface.
+        globeImageUrl={
+          earthTexture ||
+          'https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-dark.jpg'
+        }
 
-        // Retain geographical relief
+        // Restrained terrain relief.
         bumpImageUrl="https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-topology.png"
 
-        // Space background
+        // Deep-space background.
         backgroundImageUrl="https://cdn.jsdelivr.net/npm/three-globe/example/img/night-sky.png"
         backgroundColor="#02040b"
 
-        // Atmospheric glow
+        // Blue atmospheric edge.
         showAtmosphere={true}
         atmosphereColor="#397fc1"
         atmosphereAltitude={0.13}
 
-        globeCurvatureResolution={4}
+        globeCurvatureResolution={2}
 
         rendererConfig={{
           antialias: true,
@@ -360,63 +379,50 @@ export default function Globe({
         animateIn={true}
         waitForGlobeReady={true}
 
-        // Country outlines and raised boundaries
+        // Raised country boundaries.
         polygonsData={countryFeatures}
         polygonGeoJsonGeometry="geometry"
-
         polygonAltitude={(feature: any) =>
           feature === hoveredCountry ? 0.009 : 0.003
         }
-
         polygonCapColor={(feature: any) =>
           feature === hoveredCountry
             ? 'rgba(35, 110, 155, 0.20)'
             : 'rgba(5, 12, 22, 0.015)'
         }
-
-        polygonSideColor={() =>
-          'rgba(30, 65, 95, 0.12)'
-        }
-
-        polygonStrokeColor={() =>
-          'rgba(125, 165, 195, 0.62)'
-        }
-
+        polygonSideColor={() => 'rgba(30, 65, 95, 0.12)'}
+        polygonStrokeColor={() => 'rgba(125, 165, 195, 0.62)'}
         polygonLabel={(feature: any) =>
           `<div style="background:#07111e;color:#e5edf5;padding:8px 11px;border:1px solid #36516a;border-radius:6px;font-family:Arial,sans-serif;font-size:12px">
             <strong>${feature.properties.ADMIN || feature.properties.NAME}</strong>
           </div>`
         }
-
         onPolygonHover={(feature: any) => {
           setHoveredCountry(feature || null);
         }}
-
         polygonsTransitionDuration={250}
 
-        // Country labels
+        // Country labels.
         labelsData={countries}
         labelLat="lat"
         labelLng="lng"
         labelText="name"
         labelSize={0.65}
         labelDotRadius={0.12}
-        labelColor={() =>
-          'rgba(210, 225, 240, 0.85)'
-        }
+        labelColor={() => 'rgba(210, 225, 240, 0.85)'}
         labelAltitude={0.012}
         labelResolution={2}
 
-        // Conflict signal rings
+        // Conflict signal rings.
         ringsData={conflictSignals}
         ringLat="lat"
         ringLng="lng"
-        ringColor={() => '#ff4545'}
+        ringColor={() => (t: number) => `rgba(255, 65, 65, ${1 - t})`}
         ringMaxRadius={3}
         ringPropagationSpeed={1.2}
         ringRepeatPeriod={1800}
 
-        // News markers
+        // News markers.
         pointsData={points}
         pointLat="lat"
         pointLng="lng"
@@ -424,17 +430,14 @@ export default function Globe({
         pointRadius={0.18}
         pointAltitude={0.012}
         pointResolution={10}
-
         pointLabel={(article: any) =>
           `${article.title} — ${article.domain} — Inferred country location`
         }
-
         pointsMerge={false}
         pointsTransitionDuration={400}
 
         enablePointerInteraction={true}
         showPointerCursor={true}
-
         onPointClick={(point: any) => {
           onSelect(point as Article);
         }}
