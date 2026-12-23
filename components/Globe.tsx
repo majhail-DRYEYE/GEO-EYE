@@ -190,7 +190,7 @@ export default function Globe({
     }
   };
 
-  // Start a continuous camera animation.
+  // Start a continuous camera orbit.
   const handleGlobeReady = useCallback(() => {
     const globe = globeRef.current;
     if (!globe) return;
@@ -202,58 +202,86 @@ export default function Globe({
       Math.min(window.devicePixelRatio || 1, 2)
     );
 
+    const camera = globe.camera();
     const controls = globe.controls();
-    controls.enabled = true;
 
-    // OrbitControls performs the globe's continuous apparent rotation.
-    // Its update() method must be called on every animation frame.
-    // Keep the camera close to the globe and rotate continuously.
-    controls.autoRotate = true;
-    controls.autoRotateSpeed = 6; // approximately one full orbit every 10 seconds
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.045;
+    controls.enabled = true;
+    controls.autoRotate = false;
+    controls.enableDamping = false;
     controls.enableZoom = true;
     controls.enablePan = false;
 
-    // Distance limits are scaled to this globe's actual radius.
-    const globeRadius = globe.getGlobeRadius();
-    controls.minDistance = globeRadius * 1.12;
-    controls.maxDistance = globeRadius * 1.85;
+    // Keep the camera close to the globe.
+    const radius = globe.getGlobeRadius();
+    const minDistance = radius * 1.25;
+    const maxDistance = radius * 1.75;
+
+    controls.minDistance = minDistance;
+    controls.maxDistance = maxDistance;
+
+    controls.target.set(0, 0, 0);
 
     globe.pointOfView(
       {
         lat: 22,
         lng: 15,
-        altitude: 0.80
+        altitude: 0.65
       },
       1200
     );
 
     controls.update();
 
+    // Prevent duplicate animation loops.
     if (animationRef.current !== null) {
       cancelAnimationFrame(animationRef.current);
+      animationRef.current = null;
     }
 
     let previousTime = 0;
 
+    const rotationAxis = new THREE.Vector3(0, 1, 0);
+
+    // One complete orbit every 10 seconds.
+    const radiansPerMillisecond = (2 * Math.PI) / 10000;
+
     const animate = (time: number) => {
       const activeGlobe = globeRef.current;
-      if (!activeGlobe) return;
+
+      if (!activeGlobe) {
+        animationRef.current = null;
+        return;
+      }
 
       const delta = previousTime
         ? Math.min(time - previousTime, 50)
         : 16;
+
       previousTime = time;
 
-      // OrbitControls auto-rotation only advances when update() is called.
-      // Calling it on every frame is the missing part of the earlier setup.
+      const activeCamera = activeGlobe.camera();
       const activeControls = activeGlobe.controls();
-      activeControls.autoRotate = true;
-      activeControls.autoRotateSpeed = 6;
+
+      // Enforce the maximum zoom-out distance.
+      const distance = activeCamera.position.length();
+
+      const clampedDistance = Math.max(
+        minDistance,
+        Math.min(maxDistance, distance)
+      );
+
+      activeCamera.position.setLength(clampedDistance);
+
+      // Rotate the camera around the Earth's centre.
+      activeCamera.position.applyAxisAngle(
+        rotationAxis,
+        delta * radiansPerMillisecond
+      );
+
+      activeCamera.lookAt(activeControls.target);
       activeControls.update();
 
-      // Add a very subtle independent drift to the cloud layer.
+      // Slowly animate the transparent cloud layer.
       if (cloudsRef.current) {
         cloudsRef.current.rotation.y += delta * 0.000008;
       }
@@ -263,7 +291,7 @@ export default function Globe({
 
     animationRef.current = requestAnimationFrame(animate);
 
-    // Add a subtle transparent cloud layer.
+    // Add the transparent cloud layer.
     const loader = new THREE.TextureLoader();
 
     loader.load(
@@ -288,9 +316,9 @@ export default function Globe({
         });
 
         const clouds = new THREE.Mesh(geometry, material);
+
         globe.scene().add(clouds);
         cloudsRef.current = clouds;
-
       },
       undefined,
       error => {
@@ -298,7 +326,7 @@ export default function Globe({
       }
     );
   }, []);
-
+ 
   // Clean up animation and cloud resources.
   useEffect(() => {
     return () => {
