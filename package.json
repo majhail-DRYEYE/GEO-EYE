@@ -1,6 +1,6 @@
 
 {
-  "name": "world-intelligence-globe",
+  "name": "gods-eye-view",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -23,7 +23,8 @@
     "@types/react-dom": "^18.3.5",
     "typescript": "^5.7.2"
   },
- "overrides": {
-  "three": "0.186.1"
-} 
+  "overrides": {
+    "three": "0.186.1"
+  }
 }
+
