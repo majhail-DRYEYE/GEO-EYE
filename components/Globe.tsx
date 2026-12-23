@@ -36,6 +36,8 @@ export default function Globe({
 }) {
   const globeRef = useRef<any>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const animationFrameRef = useRef<number | null>(null);
+  const readyRef = useRef(false);
 
   const [dimensions, setDimensions] = useState({
     width: 900,
@@ -51,7 +53,7 @@ export default function Globe({
   const [earthTexture, setEarthTexture] =
     useState<string | null>(null);
 
-  // Load and process satellite Earth texture.
+  // Load satellite Earth texture.
   useEffect(() => {
     let cancelled = false;
     const image = new Image();
@@ -152,7 +154,7 @@ export default function Globe({
     return () => controller.abort();
   }, []);
 
-  // Keep globe fitted to its container.
+  // Responsive globe dimensions.
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -191,7 +193,7 @@ export default function Globe({
     [articles]
   );
 
-  // Conflict-related country-level signals.
+  // Conflict signals.
   const conflictSignals = useMemo(
     () =>
       points.filter(
@@ -201,7 +203,7 @@ export default function Globe({
     [points]
   );
 
-  // Marker colours by category.
+  // Marker colours.
   const getPointColor = useCallback((article: any) => {
     switch (article.category) {
       case 'Conflict & Security':
@@ -221,10 +223,12 @@ export default function Globe({
     }
   }, []);
 
-  // Configure globe camera and controls.
+  // Configure camera and automatic rotation.
   const handleGlobeReady = useCallback(() => {
     const globe = globeRef.current;
     if (!globe) return;
+
+    readyRef.current = true;
 
     globe.resumeAnimation();
 
@@ -237,34 +241,61 @@ export default function Globe({
     const controls = globe.controls();
     const radius = globe.getGlobeRadius();
 
+    // Camera controls.
     controls.enabled = true;
     controls.enableRotate = true;
     controls.enablePan = false;
-
-    // Controlled zoom range.
     controls.enableZoom = true;
-    controls.minDistance = radius * 1.25;
-    controls.maxDistance = radius * 2.2;
+
+    // Prevent extreme zooming.
+    controls.minDistance = radius * 1.15;
+    controls.maxDistance = radius * 2.5;
 
     // Automatic rotation.
     controls.autoRotate = true;
-    controls.autoRotateSpeed = 0.5;
+    controls.autoRotateSpeed = 0.8;
+    controls.enableDamping = false;
 
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.05;
-
-    // Initial camera position.
+    // Set initial camera position.
     globe.pointOfView(
       {
         lat: 22,
         lng: 15,
-        altitude: 0.65
+        altitude: 0.35
       },
       0
     );
 
     controls.update();
 
+    // Start continuous controls updates.
+    if (animationFrameRef.current !== null) {
+      cancelAnimationFrame(animationFrameRef.current);
+    }
+
+    const animate = () => {
+      if (!readyRef.current) return;
+
+      controls.update();
+
+      animationFrameRef.current =
+        requestAnimationFrame(animate);
+    };
+
+    animate();
+
+  }, []);
+
+  // Stop animation when component unmounts.
+  useEffect(() => {
+    return () => {
+      readyRef.current = false;
+
+      if (animationFrameRef.current !== null) {
+        cancelAnimationFrame(animationFrameRef.current);
+        animationFrameRef.current = null;
+      }
+    };
   }, []);
 
   return (
@@ -284,7 +315,7 @@ export default function Globe({
         width={dimensions.width}
         height={dimensions.height}
 
-        // Dark satellite Earth texture.
+        // Earth texture.
         globeImageUrl={
           earthTexture ||
           'https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-dark.jpg'
@@ -308,7 +339,9 @@ export default function Globe({
           powerPreference: 'high-performance'
         }}
 
-        animateIn={true}
+        // Disable default entrance animation so it cannot
+        // override the initial camera configuration.
+        animateIn={false}
         waitForGlobeReady={true}
 
         // Country boundaries.
@@ -369,7 +402,7 @@ export default function Globe({
         ringPropagationSpeed={1.2}
         ringRepeatPeriod={1800}
 
-        // Individual news markers.
+        // News markers.
         pointsData={points}
         pointLat="lat"
         pointLng="lng"
