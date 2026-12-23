@@ -190,19 +190,17 @@ export default function Globe({
     }
   };
 
-  // Start a continuous camera orbit.
+  // Continuous globe rotation using react-globe.gl camera API.
   const handleGlobeReady = useCallback(() => {
     const globe = globeRef.current;
     if (!globe) return;
 
     globe.resumeAnimation();
 
-    const renderer = globe.renderer();
-    renderer.setPixelRatio(
+    globe.renderer().setPixelRatio(
       Math.min(window.devicePixelRatio || 1, 2)
     );
 
-    const camera = globe.camera();
     const controls = globe.controls();
 
     controls.enabled = true;
@@ -211,79 +209,70 @@ export default function Globe({
     controls.enableZoom = true;
     controls.enablePan = false;
 
-    // Keep the camera close to the globe.
+    // Keep the globe large and prevent extreme zoom-out.
     const radius = globe.getGlobeRadius();
-    const minDistance = radius * 1.25;
-    const maxDistance = radius * 1.75;
+    controls.minDistance = radius * 1.35;
+    controls.maxDistance = radius * 1.75;
 
-    controls.minDistance = minDistance;
-    controls.maxDistance = maxDistance;
-
-    controls.target.set(0, 0, 0);
+    // Start with a close, stable view.
+    let longitude = 15;
+    const latitude = 22;
+    const altitude = 0.65;
 
     globe.pointOfView(
-      {
-        lat: 22,
-        lng: 15,
-        altitude: 0.65
-      },
-      1200
+      { lat: latitude, lng: longitude, altitude },
+      0
     );
 
-    controls.update();
-
-    // Prevent duplicate animation loops.
     if (animationRef.current !== null) {
       cancelAnimationFrame(animationRef.current);
       animationRef.current = null;
     }
 
     let previousTime = 0;
+    let interacting = false;
 
-    const rotationAxis = new THREE.Vector3(0, 1, 0);
+    const onInteractionStart = () => {
+      interacting = true;
+    };
 
-    // One complete orbit every 10 seconds.
-    const radiansPerMillisecond = (2 * Math.PI) / 10000;
+    const onInteractionEnd = () => {
+      interacting = false;
+
+      // Resume from the user's manually selected longitude.
+      const currentView = globe.pointOfView();
+      if (currentView && Number.isFinite(currentView.lng)) {
+        longitude = currentView.lng;
+      }
+    };
+
+    controls.addEventListener('start', onInteractionStart);
+    controls.addEventListener('end', onInteractionEnd);
 
     const animate = (time: number) => {
-      const activeGlobe = globeRef.current;
-
-      if (!activeGlobe) {
+      if (!globeRef.current) {
         animationRef.current = null;
         return;
       }
 
       const delta = previousTime
         ? Math.min(time - previousTime, 50)
-        : 16;
+        : 0;
 
       previousTime = time;
 
-      const activeCamera = activeGlobe.camera();
-      const activeControls = activeGlobe.controls();
+      if (!interacting) {
+        // 360 degrees in 10 seconds = 36 degrees per second.
+        longitude = (longitude + delta * 0.036) % 360;
 
-      // Enforce the maximum zoom-out distance.
-      const distance = activeCamera.position.length();
-
-      const clampedDistance = Math.max(
-        minDistance,
-        Math.min(maxDistance, distance)
-      );
-
-      activeCamera.position.setLength(clampedDistance);
-
-      // Rotate the camera around the Earth's centre.
-      activeCamera.position.applyAxisAngle(
-        rotationAxis,
-        delta * radiansPerMillisecond
-      );
-
-      activeCamera.lookAt(activeControls.target);
-      activeControls.update();
-
-      // Slowly animate the transparent cloud layer.
-      if (cloudsRef.current) {
-        cloudsRef.current.rotation.y += delta * 0.000008;
+        globe.pointOfView(
+          {
+            lat: latitude,
+            lng: longitude,
+            altitude
+          },
+          0
+        );
       }
 
       animationRef.current = requestAnimationFrame(animate);
@@ -291,7 +280,7 @@ export default function Globe({
 
     animationRef.current = requestAnimationFrame(animate);
 
-    // Add the transparent cloud layer.
+    // Preserve the existing transparent cloud layer.
     const loader = new THREE.TextureLoader();
 
     loader.load(
@@ -316,7 +305,6 @@ export default function Globe({
         });
 
         const clouds = new THREE.Mesh(geometry, material);
-
         globe.scene().add(clouds);
         cloudsRef.current = clouds;
       },
@@ -326,7 +314,7 @@ export default function Globe({
       }
     );
   }, []);
- 
+  
   // Clean up animation and cloud resources.
   useEffect(() => {
     return () => {
