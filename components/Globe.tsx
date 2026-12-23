@@ -36,7 +36,6 @@ export default function Globe({
 }) {
   const globeRef = useRef<any>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const readyRef = useRef(false);
 
   const [dimensions, setDimensions] = useState({
     width: 900,
@@ -52,7 +51,7 @@ export default function Globe({
   const [earthTexture, setEarthTexture] =
     useState<string | null>(null);
 
-  // Load and process the satellite Earth texture.
+  // Load and process satellite Earth texture.
   useEffect(() => {
     let cancelled = false;
     const image = new Image();
@@ -153,7 +152,7 @@ export default function Globe({
     return () => controller.abort();
   }, []);
 
-  // Keep the globe fitted to its container.
+  // Keep globe fitted to its container.
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -222,12 +221,10 @@ export default function Globe({
     }
   }, []);
 
-  // Configure native globe controls.
+  // Configure globe camera and controls.
   const handleGlobeReady = useCallback(() => {
     const globe = globeRef.current;
     if (!globe) return;
-
-    readyRef.current = true;
 
     globe.resumeAnimation();
 
@@ -241,33 +238,33 @@ export default function Globe({
     const radius = globe.getGlobeRadius();
 
     controls.enabled = true;
-
-    // Native automatic rotation.
-    controls.autoRotate = true;
-    controls.autoRotateSpeed = 6;
-
-    // Keep controls predictable.
-    controls.enableDamping = false;
     controls.enableRotate = true;
     controls.enablePan = false;
 
-    // Prevent zooming out to a tiny dot.
-    controls.enableZoom = false;
+    // Controlled zoom range.
+    controls.enableZoom = true;
+    controls.minDistance = radius * 1.25;
+    controls.maxDistance = radius * 2.2;
 
-    controls.minDistance = radius * 1.35;
-    controls.maxDistance = radius * 1.75;
+    // Automatic rotation.
+    controls.autoRotate = true;
+    controls.autoRotateSpeed = 0.5;
+
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.05;
 
     // Initial camera position.
     globe.pointOfView(
       {
         lat: 22,
         lng: 15,
-        altitude: 1.35
+        altitude: 0.65
       },
       0
     );
 
     controls.update();
+
   }, []);
 
   return (
