@@ -284,37 +284,6 @@ export default function Globe({
 
     animationRef.current = requestAnimationFrame(animate);
 
-    // Preserve the existing transparent cloud layer.
-    const loader = new THREE.TextureLoader();
-    loader.load(
-      'https://clouds.matteason.co.uk/images/2048x1024/clouds-alpha.png',
-      texture => {
-        if (!globeRef.current || cloudsRef.current) {
-          texture.dispose();
-          return;
-        }
-
-        const geometry = new THREE.SphereGeometry(
-          radius * 1.003,
-          96,
-          96
-        );
-        const material = new THREE.MeshPhongMaterial({
-          map: texture,
-          transparent: true,
-          opacity: 0.20,
-          depthWrite: false
-        });
-        const clouds = new THREE.Mesh(geometry, material);
-        globe.scene().add(clouds);
-        cloudsRef.current = clouds;
-      },
-      undefined,
-      error => {
-        console.error('Cloud texture failed:', error);
-      }
-    );
-  }, []);
 
   // Clean up animation and cloud resources.
   useEffect(() => {
