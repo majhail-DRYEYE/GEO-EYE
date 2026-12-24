@@ -92,8 +92,10 @@ export default function Home() {
   const [category, setCategory] = useState('All');
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<Article | null>(null);
+
   const [selectedCountry, setSelectedCountry] =
     useState<string | null>(null);
+
   const [lastUpdated, setLastUpdated] =
     useState<string | null>(null);
 
@@ -105,7 +107,10 @@ export default function Home() {
     setLoading(true);
 
     try {
-      const r = await fetch('/api/news', { cache: 'no-store' });
+      const r = await fetch('/api/news', {
+        cache: 'no-store'
+      });
+
       const d = await r.json();
 
       setFeed(d);
@@ -317,8 +322,12 @@ export default function Home() {
 
           <div className="globe-stage">
 
+            {/* IMPORTANT:
+                Globe receives ALL fetched articles.
+                News-feed filters do not affect hotspot detection.
+            */}
             <Globe
-              articles={articles}
+              articles={feed?.articles ?? []}
               onSelect={setSelected}
               onCountrySelect={handleCountrySelect}
             />
