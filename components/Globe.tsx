@@ -72,22 +72,11 @@ export default function Globe({
       context.filter =
         'brightness(0.43) contrast(1.32) saturate(0.62)';
 
-      context.drawImage(
-        image,
-        0,
-        0,
-        canvas.width,
-        canvas.height
-      );
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
 
       context.filter = 'none';
       context.fillStyle = 'rgba(3, 12, 24, 0.20)';
-      context.fillRect(
-        0,
-        0,
-        canvas.width,
-        canvas.height
-      );
+      context.fillRect(0, 0, canvas.width, canvas.height);
 
       try {
         if (!cancelled) {
@@ -126,9 +115,7 @@ export default function Globe({
     )
       .then(response => {
         if (!response.ok) {
-          throw new Error(
-            'Could not load country boundaries'
-          );
+          throw new Error('Could not load country boundaries');
         }
 
         return response.json();
@@ -175,6 +162,7 @@ export default function Globe({
     return () => observer.disconnect();
   }, []);
 
+  // Individual article markers
   const points = useMemo(
     () =>
       articles
@@ -193,29 +181,94 @@ export default function Globe({
     [articles]
   );
 
-  const conflictSignals = useMemo(
-    () =>
+  // Aggregate conflict reports by country
+  const conflictSignals = useMemo(() => {
+    const grouped = new Map<
+      string,
+      {
+        locationName: string;
+        latTotal: number;
+        lngTotal: number;
+        count: number;
+      }
+    >();
+
+    points
+      .filter(
+        article =>
+          article.category === 'Conflict & Security' &&
+          Boolean(article.locationName)
+      )
+      .forEach(article => {
+        const countryName = article.locationName!.trim();
+
+        const existing = grouped.get(countryName);
+
+        if (existing) {
+          existing.latTotal += article.lat;
+          existing.lngTotal += article.lng;
+          existing.count += 1;
+        } else {
+          grouped.set(countryName, {
+            locationName: countryName,
+            latTotal: article.lat,
+            lngTotal: article.lng,
+            count: 1
+          });
+        }
+      });
+
+    return Array.from(grouped.values()).map(country => ({
+      locationName: country.locationName,
+      lat: country.latTotal / country.count,
+      lng: country.lngTotal / country.count,
+      count: country.count
+    }));
+  }, [points]);
+
+  // HOTSPOT DIAGNOSTICS
+  useEffect(() => {
+    console.log(
+      'GEO-EYE: CONFLICT HOTSPOT DIAGNOSTICS'
+    );
+
+    console.log(
+      'Total articles received:',
+      articles.length
+    );
+
+    console.log(
+      'Articles with valid coordinates:',
+      points.length
+    );
+
+    console.log(
+      'Conflict articles with country locations:',
       points.filter(
         article =>
-          article.category === 'Conflict & Security'
-      ),
-    [points]
-  );
+          article.category === 'Conflict & Security' &&
+          Boolean(article.locationName)
+      ).length
+    );
+
+    console.table(conflictSignals);
+
+    console.log(
+      'Total conflict hotspots:',
+      conflictSignals.length
+    );
+  }, [articles.length, points, conflictSignals]);
 
   const getPointColor = useCallback((article: any) => {
     switch (article.category) {
       case 'Conflict & Security':
         return '#ff4545';
-
       case 'Politics':
         return '#a78bfa';
-
       case 'Diplomacy':
         return '#38bdf8';
-
       case 'Economics':
         return '#fbbf24';
-
       default:
         return '#34d399';
     }
