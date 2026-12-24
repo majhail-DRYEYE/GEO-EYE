@@ -173,7 +173,6 @@ export default function GlobeRenderer({
       ringLat="lat"
       ringLng="lng"
 
-      // Stronger intensity for countries with more reports
       ringColor={(hotspot: any) => (t: number) => {
         const intensity = Math.min(
           0.98,
@@ -183,7 +182,6 @@ export default function GlobeRenderer({
         return `rgba(255, 35, 35, ${intensity * (1 - t)})`;
       }}
 
-      // Larger rings for higher report counts
       ringMaxRadius={(hotspot: any) =>
         Math.min(
           4 + (hotspot.count - 1) * 2.5,
@@ -193,30 +191,6 @@ export default function GlobeRenderer({
 
       ringPropagationSpeed={1.4}
       ringRepeatPeriod={1800}
-
-      // Country and report-count hover information
-      ringLabel={(hotspot: any) =>
-        `<div style="
-          background:#100609;
-          color:#ffffff;
-          padding:10px 14px;
-          border:1px solid #ef4444;
-          border-radius:7px;
-          font-family:Arial,sans-serif;
-          font-size:12px;
-        ">
-          <strong style="font-size:14px;color:#ff6666">
-            ${hotspot.locationName}
-          </strong>
-          <div style="margin-top:5px">
-            Conflict-related reports:
-            <strong>${hotspot.count}</strong>
-          </div>
-          <div style="margin-top:5px;color:#94a3b8;font-size:10px">
-            Reporting volume · Not verified conflict severity
-          </div>
-        </div>`
-      }
 
       pointsData={points}
       pointLat="lat"
