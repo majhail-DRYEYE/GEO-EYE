@@ -13,8 +13,6 @@ import {
 import type { Article } from '@/lib/types';
 import { countries } from '@/lib/geo';
 
-// Dynamically load our renderer, not the globe itself.
-// No ref is attached to this dynamic wrapper.
 const GlobeRenderer = dynamic(
   () => import('./GlobeRenderer'),
   { ssr: false }
@@ -32,10 +30,12 @@ type CountryFeature = {
 
 export default function Globe({
   articles,
-  onSelect
+  onSelect,
+  onCountrySelect
 }: {
   articles: Article[];
   onSelect: (article: Article) => void;
+  onCountrySelect: (country: string | null) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -53,7 +53,6 @@ export default function Globe({
   const [earthTexture, setEarthTexture] =
     useState<string | null>(null);
 
-  // Load and process satellite Earth texture.
   useEffect(() => {
     let cancelled = false;
     const image = new Image();
@@ -73,22 +72,11 @@ export default function Globe({
       context.filter =
         'brightness(0.43) contrast(1.32) saturate(0.62)';
 
-      context.drawImage(
-        image,
-        0,
-        0,
-        canvas.width,
-        canvas.height
-      );
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
 
       context.filter = 'none';
       context.fillStyle = 'rgba(3, 12, 24, 0.20)';
-      context.fillRect(
-        0,
-        0,
-        canvas.width,
-        canvas.height
-      );
+      context.fillRect(0, 0, canvas.width, canvas.height);
 
       try {
         if (!cancelled) {
@@ -118,7 +106,6 @@ export default function Globe({
     };
   }, []);
 
-  // Load country boundaries.
   useEffect(() => {
     const controller = new AbortController();
 
@@ -128,9 +115,7 @@ export default function Globe({
     )
       .then(response => {
         if (!response.ok) {
-          throw new Error(
-            'Could not load country boundaries'
-          );
+          throw new Error('Could not load country boundaries');
         }
 
         return response.json();
@@ -158,7 +143,6 @@ export default function Globe({
     return () => controller.abort();
   }, []);
 
-  // Measure the globe container.
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -178,7 +162,6 @@ export default function Globe({
     return () => observer.disconnect();
   }, []);
 
-  // Validate article coordinates.
   const points = useMemo(
     () =>
       articles
@@ -197,7 +180,6 @@ export default function Globe({
     [articles]
   );
 
-  // Conflict-related signals.
   const conflictSignals = useMemo(
     () =>
       points.filter(
@@ -207,25 +189,33 @@ export default function Globe({
     [points]
   );
 
-  // Marker colours by category.
   const getPointColor = useCallback((article: any) => {
     switch (article.category) {
       case 'Conflict & Security':
         return '#ff4545';
-
       case 'Politics':
         return '#a78bfa';
-
       case 'Diplomacy':
         return '#38bdf8';
-
       case 'Economics':
         return '#fbbf24';
-
       default:
         return '#34d399';
     }
   }, []);
+
+  const handleCountryClick = useCallback(
+    (feature: CountryFeature) => {
+      const countryName =
+        feature.properties.ADMIN ||
+        feature.properties.NAME;
+
+      if (countryName) {
+        onCountrySelect(countryName);
+      }
+    },
+    [onCountrySelect]
+  );
 
   return (
     <div
@@ -251,6 +241,7 @@ export default function Globe({
         conflictSignals={conflictSignals}
         getPointColor={getPointColor}
         onSelect={onSelect}
+        onCountrySelect={handleCountryClick}
       />
     </div>
   );
