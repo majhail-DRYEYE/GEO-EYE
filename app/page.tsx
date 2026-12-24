@@ -1,20 +1,10 @@
-
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Activity,
-  AlertCircle,
-  ArrowUpRight,
-  Clock3,
-  Globe2,
-  Layers3,
-  RefreshCw,
-  Search,
-  ShieldCheck,
-  X
+  Activity, ArrowUpRight, Clock3, Globe2, Search, ShieldAlert,
+  RefreshCw, X, TrendingUp, Crosshair, Radio, BarChart3
 } from 'lucide-react';
-
 import Globe from '@/components/Globe';
 import type { Article } from '@/lib/types';
 
@@ -26,64 +16,53 @@ type Feed = {
   error?: string;
 };
 
-const categories = [
-  'All',
-  'Conflict & Security',
-  'Politics',
-  'Diplomacy',
-  'Economics',
-  'World Affairs'
-];
+const categories = ['All', 'Conflict & Security', 'Politics', 'Diplomacy', 'Economics', 'World Affairs'];
 
-function formatDate(v: string | null) {
-  if (!v) return 'Time unavailable';
-
-  const d = new Date(v);
-
-  return Number.isNaN(d.getTime())
-    ? v
-    : d.toLocaleString();
-}
-
-const countryAliases: Record<string, string[]> = {
-  'United States of America': ['United States'],
-  'United States': ['United States'],
-  'Russian Federation': ['Russia'],
-  'Türkiye': ['Turkey'],
-  'Turkey': ['Turkey'],
-  'Republic of Korea': ['South Korea'],
-  'Democratic Republic of the Congo': ['DR Congo'],
-  'United Republic of Tanzania': ['Tanzania'],
-  'Czechia': ['Czech Republic'],
-  'Viet Nam': ['Vietnam']
+const countryFlags: Record<string, string> = {
+  Ukraine: '🇺🇦', Russia: '🇷🇺', Israel: '🇮🇱', Palestine: '🇵🇸',
+  Iran: '🇮🇷', Pakistan: '🇵🇰', India: '🇮🇳', China: '🇨🇳',
+  Taiwan: '🇹🇼', 'United States': '🇺🇸', 'United Kingdom': '🇬🇧',
+  France: '🇫🇷', Germany: '🇩🇪', Turkey: '🇹🇷', Syria: '🇸🇾',
+  Lebanon: '🇱🇧', Sudan: '🇸🇩', Myanmar: '🇲🇲', 'North Korea': '🇰🇵',
+  'South Korea': '🇰🇷', Japan: '🇯🇵', Yemen: '🇾🇪', Iraq: '🇮🇶',
+  'Saudi Arabia': '🇸🇦', Egypt: '🇪🇬', Ethiopia: '🇪🇹', Nigeria: '🇳🇬',
+  Afghanistan: '🇦🇫', Canada: '🇨🇦', Australia: '🇦🇺', Serbia: '🇷🇸'
 };
 
-function normalizeCountryName(name: string) {
-  return name.trim().toLowerCase();
+const countryRegion: Record<string, string> = {
+  Ukraine: 'Eastern Europe', Russia: 'Eastern Europe / Eurasia',
+  Israel: 'Middle East', Palestine: 'Middle East', Iran: 'Middle East',
+  Pakistan: 'South Asia', India: 'South Asia', China: 'East Asia',
+  Taiwan: 'East Asia', Myanmar: 'Southeast Asia', Sudan: 'North Africa',
+  Yemen: 'Middle East', Syria: 'Middle East', Iraq: 'Middle East',
+  Lebanon: 'Middle East', Afghanistan: 'South Asia'
+};
+
+function formatDate(value: string | null) {
+  if (!value) return 'Time unavailable';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
 
-function countryMatches(
-  articleCountry: string | null,
-  selectedCountry: string
-) {
-  if (!articleCountry) return false;
+function getTrend(items: Article[]) {
+  const now = Date.now();
+  const recent = items.filter(a => a.publishedAt && now - new Date(a.publishedAt).getTime() <= 12 * 3600000).length;
+  const previous = items.filter(a => a.publishedAt && now - new Date(a.publishedAt).getTime() > 12 * 3600000 && now - new Date(a.publishedAt).getTime() <= 24 * 3600000).length;
+  if (previous === 0) return recent ? null : 0;
+  return Math.round(((recent - previous) / previous) * 100);
+}
 
-  const selectedNames = [
-    selectedCountry,
-    ...(countryAliases[selectedCountry] || [])
-  ];
-
-  const articleNames = [
-    articleCountry,
-    ...(countryAliases[articleCountry] || [])
-  ];
-
-  return selectedNames.some(selected =>
-    articleNames.some(article =>
-      normalizeCountryName(selected) ===
-      normalizeCountryName(article)
-    )
-  );
+function makeTrend(items: Article[]) {
+  const now = Date.now();
+  return Array.from({ length: 5 }, (_, index) => {
+    const end = now - (4 - index) * 6 * 3600000;
+    const start = end - 6 * 3600000;
+    return items.filter(a => {
+      if (!a.publishedAt) return false;
+      const time = new Date(a.publishedAt).getTime();
+      return time >= start && time < end;
+    }).length;
+  });
 }
 
 export default function Home() {
@@ -92,630 +71,183 @@ export default function Home() {
   const [category, setCategory] = useState('All');
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<Article | null>(null);
-
-  const [selectedCountry, setSelectedCountry] =
-    useState<string | null>(null);
-
-  const [lastUpdated, setLastUpdated] =
-    useState<string | null>(null);
-
-  // Temporary country news preview
-  const [showCountryPreview, setShowCountryPreview] =
-    useState(false);
+  const [selectedCountry, setSelectedCountry] = useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
-
     try {
-      const r = await fetch('/api/news', {
-        cache: 'no-store'
-      });
-
-      const d = await r.json();
-
-      setFeed(d);
-      setLastUpdated(d.fetchedAt);
+      const response = await fetch('/api/news', { cache: 'no-store' });
+      if (!response.ok) throw new Error(`News request failed (${response.status})`);
+      const data = await response.json();
+      setFeed(data);
+      setLastUpdated(data.fetchedAt || new Date().toISOString());
     } catch {
       setFeed({
-        articles: [],
-        fetchedAt: new Date().toISOString(),
-        source: 'GDELT',
-        error: 'Unable to reach news service'
+        articles: [], fetchedAt: new Date().toISOString(), source: 'RSS',
+        error: 'Unable to reach the news service'
       });
     } finally {
       setLoading(false);
     }
   }, []);
 
-  // Handle country selection from the globe
-  const handleCountrySelect = useCallback(
-    (country: string | null) => {
-      setSelectedCountry(country);
-      setShowCountryPreview(!!country);
-    },
-    []
-  );
-
-  // Automatically close the preview after 8 seconds
-  useEffect(() => {
-    if (!showCountryPreview) return;
-
-    const timer = setTimeout(() => {
-      setShowCountryPreview(false);
-    }, 8000);
-
-    return () => clearTimeout(timer);
-  }, [showCountryPreview, selectedCountry]);
-
   useEffect(() => {
     load();
-
     const timer = setInterval(load, 60 * 60 * 1000);
-
     return () => clearInterval(timer);
   }, [load]);
 
-  // Apply country, category and search filters together
-  const articles = useMemo(
-    () =>
-      (feed?.articles ?? []).filter(a => {
-        const matchesCategory =
-          category === 'All' || a.category === category;
-
-        const matchesSearch =
-          `${a.title} ${a.domain} ${a.locationName ?? ''}`
-            .toLowerCase()
-            .includes(query.toLowerCase());
-
-        const matchesCountry =
-          !selectedCountry ||
-          countryMatches(a.locationName, selectedCountry);
-
-        return (
-          matchesCategory &&
-          matchesSearch &&
-          matchesCountry
-        );
-      }),
-    [feed, category, query, selectedCountry]
+  const allArticles = feed?.articles ?? [];
+  const conflictArticles = useMemo(
+    () => allArticles.filter(a => a.category === 'Conflict & Security' && a.locationName),
+    [allArticles]
   );
 
-  const mapped = (feed?.articles ?? []).filter(
-    a => a.lat !== null && a.lng !== null
-  ).length;
+  const countryCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    conflictArticles.forEach(article => {
+      const name = article.locationName!.trim();
+      counts.set(name, (counts.get(name) || 0) + 1);
+    });
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  }, [conflictArticles]);
 
-  // Preview headlines use the selected country's matching articles
-  const previewArticles = articles.slice(0, 3);
+  useEffect(() => {
+    if (!selectedCountry && countryCounts.length) setSelectedCountry(countryCounts[0][0]);
+    if (selectedCountry && !countryCounts.some(([name]) => name === selectedCountry)) {
+      setSelectedCountry(countryCounts[0]?.[0] ?? null);
+    }
+  }, [countryCounts, selectedCountry]);
+
+  const countryReports = useMemo(
+    () => conflictArticles.filter(a => a.locationName?.toLowerCase() === selectedCountry?.toLowerCase()),
+    [conflictArticles, selectedCountry]
+  );
+
+  const filteredArticles = useMemo(() => allArticles.filter(article => {
+    const categoryMatch = category === 'All' || article.category === category;
+    const countryMatch = !selectedCountry || article.locationName?.toLowerCase() === selectedCountry.toLowerCase();
+    const searchMatch = `${article.title} ${article.domain} ${article.locationName ?? ''}`.toLowerCase().includes(query.toLowerCase());
+    return categoryMatch && countryMatch && searchMatch;
+  }), [allArticles, category, selectedCountry, query]);
+
+  const trend = useMemo(() => makeTrend(countryReports), [countryReports]);
+  const trendPercent = useMemo(() => getTrend(countryReports), [countryReports]);
+  const sources = useMemo(() => {
+    const map = new Map<string, number>();
+    countryReports.forEach(a => map.set(a.domain || 'Unknown source', (map.get(a.domain || 'Unknown source') || 0) + 1));
+    return [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
+  }, [countryReports]);
+  const maxSource = Math.max(1, ...sources.map(([, count]) => count));
+  const maxTrend = Math.max(1, ...trend);
+
+  const mapped = allArticles.filter(a => a.lat !== null && a.lng !== null).length;
+  const latestTime = lastUpdated ? new Date(lastUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
 
   return (
-    <main className="shell">
-
-      {/* HEADER */}
-      <header className="topbar">
-        <div className="brand">
-          <div className="brand-mark">
-            <Globe2 size={23} />
-          </div>
-
-          <div>
-            <div className="brand-name">
-              WORLD <span>INTELLIGENCE</span>
-            </div>
-
-            <div className="brand-sub">
-              GLOBAL GEOPOLITICAL NEWS MONITOR
-            </div>
-          </div>
-        </div>
-
-        <div className="top-status">
-          <span className="live-dot" />
-          OPEN SOURCE DISCOVERY
-          <span className="status-divider" />
-          <span className="muted">PUBLIC ACCESS</span>
-        </div>
+    <main className="intel-shell">
+      <header className="intel-topbar">
+        <a className="intel-brand" href="#global">
+          <span className="intel-brand-icon"><Globe2 size={21} /></span>
+          <span><b>GEO<span>-EYE</span></b><small>GEOPOLITICAL INTELLIGENCE</small></span>
+        </a>
+        <nav className="intel-nav">
+          <a className="active" href="#global"><Globe2 size={15} /> Global View</a>
+          <a href="#news"><Activity size={15} /> News Feed</a>
+          <a href="#countries"><Crosshair size={15} /> Countries</a>
+          <a href="#analysis"><BarChart3 size={15} /> Analysis</a>
+        </nav>
+        <div className="intel-search"><Search size={15} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search country, conflict or topic..." /></div>
       </header>
 
-      {/* INTRODUCTION */}
-      <section className="intro">
-        <div>
-          <div className="eyebrow">
-            GLOBAL SITUATIONAL AWARENESS
-          </div>
-
-          <h1>
-            The world, <em>in context.</em>
-          </h1>
-
-          <p>
-            Explore international developments through a geographic lens.
-            Every report links back to its original publisher.
-          </p>
-        </div>
-
-        <button
-          className="refresh"
-          onClick={load}
-          disabled={loading}
-        >
-          <RefreshCw
-            size={15}
-            className={loading ? 'spin' : ''}
-          />
-
-          {loading ? 'Updating' : 'Refresh feed'}
-        </button>
+      <section className="intel-overview" id="global">
+        <div><div className="intel-kicker">GLOBAL SITUATIONAL AWARENESS</div><h1>World conflict <em>monitor</em></h1><p>Geographic intelligence and conflict-related reporting from open sources.</p></div>
+        <button className="intel-refresh" onClick={load} disabled={loading}><RefreshCw size={14} className={loading ? 'intel-spin' : ''} />{loading ? 'Updating' : 'Refresh data'}</button>
       </section>
 
-      {/* STATISTICS */}
-      <section className="stats">
-
-        <div className="stat">
-          <span className="stat-label">
-            <Activity size={14} /> REPORTS DISCOVERED
-          </span>
-
-          <strong>{feed?.articles.length ?? '—'}</strong>
-          <small>Past 24 hours · GDELT</small>
-        </div>
-
-        <div className="stat">
-          <span className="stat-label">
-            <Globe2 size={14} /> LOCATION MATCHES
-          </span>
-
-          <strong>{mapped}</strong>
-          <small>Inferred country matches</small>
-        </div>
-
-        <div className="stat">
-          <span className="stat-label">
-            <Clock3 size={14} /> LAST FETCH
-          </span>
-
-          <strong className="time-stat">
-            {lastUpdated
-              ? new Date(lastUpdated).toLocaleTimeString([], {
-                  hour: '2-digit',
-                  minute: '2-digit'
-                })
-              : '—'}
-          </strong>
-
-          <small>
-            {lastUpdated
-              ? new Date(lastUpdated).toLocaleDateString()
-              : 'Waiting for first fetch'}
-          </small>
-        </div>
-
-        <div className="stat">
-          <span className="stat-label">
-            <ShieldCheck size={14} /> SOURCE POLICY
-          </span>
-
-          <strong className="policy-stat">ATTRIBUTED</strong>
-          <small>Original links preserved</small>
-        </div>
-
+      <section className="intel-metrics">
+        <div><small><Radio size={13} /> REPORTS DISCOVERED</small><strong>{allArticles.length}</strong><span>Current feed</span></div>
+        <div><small><Globe2 size={13} /> LOCATION MATCHES</small><strong>{mapped}</strong><span>Inferred country matches</span></div>
+        <div><small><ShieldAlert size={13} /> CONFLICT REPORTS</small><strong>{conflictArticles.length}</strong><span>With country attribution</span></div>
+        <div><small><Clock3 size={13} /> LAST UPDATED</small><strong className="metric-time">{latestTime}</strong><span>{lastUpdated ? new Date(lastUpdated).toLocaleDateString() : 'Awaiting feed'}</span></div>
       </section>
 
-      {/* MAIN WORKSPACE */}
-      <section className="workspace">
+      <section className="intel-main-grid">
+        <section className="intel-map-card">
+          <div className="intel-card-heading"><div><small>01 / GEOGRAPHIC VIEW</small><h2>Global activity map</h2></div><span className="intel-live"><i /> LIVE FEED</span></div>
+          <div className="intel-globe-stage">
+            <Globe articles={allArticles} onSelect={setSelected} onCountrySelect={setSelectedCountry} />
+            <div className="intel-map-key"><span><i className="hotspot-key" /> Conflict reporting hotspot</span><span>Ring size reflects report volume</span></div>
+          </div>
+          <div className="intel-map-foot"><span><Activity size={13} /> {countryCounts.length} countries with conflict-related reporting</span><span>Country-level inferred locations</span></div>
+        </section>
 
-        {/* GLOBE PANEL */}
-        <div className="globe-panel">
-
-          <div className="panel-heading">
-            <div>
-              <span className="eyebrow">
-                01 / GEOGRAPHIC VIEW
-              </span>
-
-              <h2>Global activity map</h2>
-            </div>
-
-            <span className="panel-chip">
-              <span className="live-dot" /> LIVE FEED
-            </span>
+        <aside className="intel-country-card" id="countries">
+          <div className="intel-country-head">
+            <div className="intel-country-name"><span className="intel-flag">{countryFlags[selectedCountry || ''] || '🌐'}</span><div><small>COUNTRY INTELLIGENCE</small><h2>{selectedCountry || 'No country selected'}</h2></div></div>
+            <span className="intel-hotspot-badge">CONFLICT HOTSPOT</span>
+          </div>
+          <div className="intel-report-total"><strong>{countryReports.length}</strong><span>Conflict-related reports</span><span className="intel-info" title="This is reporting volume, not verified conflict severity.">i</span></div>
+          <div className="intel-country-facts">
+            <div><Crosshair size={20} /><span>Region<b>{countryRegion[selectedCountry || ''] || 'Region not classified'}</b></span></div>
+            <div><ShieldAlert size={20} /><span>Reporting status<b>{countryReports.length ? 'Active reporting' : 'No current reports'}</b></span></div>
+            <div><TrendingUp size={20} /><span>Trend (24h)<b className={trendPercent !== null && trendPercent < 0 ? 'trend-down' : 'trend-up'}>{trendPercent === null ? 'Insufficient baseline' : `${trendPercent >= 0 ? '↑' : '↓'} ${Math.abs(trendPercent)}%`}</b></span></div>
           </div>
 
-          <div className="globe-stage">
-
-            {/* IMPORTANT:
-                Globe receives ALL fetched articles.
-                News-feed filters do not affect hotspot detection.
-            */}
-            <Globe
-              articles={feed?.articles ?? []}
-              onSelect={setSelected}
-              onCountrySelect={handleCountrySelect}
-            />
-
-            {/* TEMPORARY COUNTRY NEWS PREVIEW */}
-            {showCountryPreview && selectedCountry && (
-              <div
-                style={{
-                  position: 'absolute',
-                  top: '15px',
-                  left: '15px',
-                  right: '15px',
-                  zIndex: 20,
-                  maxWidth: '480px',
-                  maxHeight: '260px',
-                  overflowY: 'auto',
-                  padding: '14px',
-                  background: 'rgba(5, 14, 27, 0.96)',
-                  border: '1px solid rgba(56, 189, 248, 0.45)',
-                  borderRadius: '9px',
-                  boxShadow: '0 8px 30px rgba(0,0,0,0.4)',
-                  backdropFilter: 'blur(12px)',
-                  color: '#e5edf5'
-                }}
-              >
-
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: '10px',
-                    marginBottom: '10px'
-                  }}
-                >
-                  <div>
-                    <div
-                      style={{
-                        fontSize: '10px',
-                        letterSpacing: '1.5px',
-                        color: '#38bdf8',
-                        marginBottom: '4px'
-                      }}
-                    >
-                      COUNTRY INTELLIGENCE
-                    </div>
-
-                    <strong style={{ fontSize: '16px' }}>
-                      {selectedCountry}
-                    </strong>
-                  </div>
-
-                  <button
-                    aria-label="Close country news preview"
-                    onClick={() => setShowCountryPreview(false)}
-                    style={{
-                      background: 'transparent',
-                      border: 'none',
-                      color: '#94a3b8',
-                      cursor: 'pointer',
-                      fontSize: '20px',
-                      padding: '2px 6px'
-                    }}
-                  >
-                    <X size={18} />
-                  </button>
-                </div>
-
-                {previewArticles.length > 0 ? (
-                  previewArticles.map(article => (
-                    <button
-                      key={article.id}
-                      onClick={() => {
-                        setSelected(article);
-                        setShowCountryPreview(false);
-                      }}
-                      style={{
-                        display: 'block',
-                        width: '100%',
-                        textAlign: 'left',
-                        padding: '9px 0',
-                        background: 'transparent',
-                        border: 'none',
-                        borderTop: '1px solid rgba(148,163,184,0.16)',
-                        color: '#dbeafe',
-                        cursor: 'pointer',
-                        fontSize: '12px',
-                        lineHeight: 1.5
-                      }}
-                    >
-                      <span
-                        style={{
-                          display: 'block',
-                          color: '#38bdf8',
-                          fontSize: '9px',
-                          letterSpacing: '1px',
-                          marginBottom: '3px'
-                        }}
-                      >
-                        {article.category}
-                      </span>
-
-                      {article.title}
-                    </button>
-                  ))
-                ) : (
-                  <div
-                    style={{
-                      fontSize: '12px',
-                      color: '#94a3b8',
-                      padding: '10px 0'
-                    }}
-                  >
-                    No location-matched reports currently available.
-                  </div>
-                )}
-
-                <div
-                  style={{
-                    marginTop: '7px',
-                    fontSize: '9px',
-                    color: '#64748b',
-                    letterSpacing: '0.8px'
-                  }}
-                >
-                  PREVIEW · AUTOMATICALLY CLOSES IN 8 SECONDS
-                </div>
-
-              </div>
-            )}
-
-            <div className="globe-legend">
-              <span>
-                <i className="legend-dot red" />
-                Inferred country match
-              </span>
-
-              <span className="legend-note">
-                Not verified incident coordinates
-              </span>
-            </div>
-
-          </div>
-
-          <div className="map-note">
-            <AlertCircle size={14} />
-
-            Pins are approximate country centroids inferred from
-            available article text. They do not establish where an event occurred.
-          </div>
-
-        </div>
-
-        {/* NEWS FEED */}
-        <aside className="feed-panel">
-
-          <div className="panel-heading feed-heading">
-            <div>
-              <span className="eyebrow">
-                02 / DEVELOPMENTS
-              </span>
-
-              <h2>
-                News stream{' '}
-                <span className="count">{articles.length}</span>
-              </h2>
-            </div>
-          </div>
-
-          {/* SELECTED COUNTRY INDICATOR */}
-          {selectedCountry && (
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '10px',
-                padding: '10px 13px',
-                marginBottom: '12px',
-                background: 'rgba(56, 189, 248, 0.09)',
-                border: '1px solid rgba(56, 189, 248, 0.3)',
-                borderRadius: '7px',
-                color: '#bae6fd',
-                fontSize: '12px'
-              }}
-            >
-              <span>
-                <Globe2
-                  size={14}
-                  style={{
-                    display: 'inline',
-                    verticalAlign: 'middle',
-                    marginRight: '7px'
-                  }}
-                />
-
-                Filtering: <strong>{selectedCountry}</strong>
-              </span>
-
-              <button
-                onClick={() => {
-                  setSelectedCountry(null);
-                  setShowCountryPreview(false);
-                }}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  background: 'transparent',
-                  border: 'none',
-                  color: '#bae6fd',
-                  cursor: 'pointer',
-                  fontSize: '11px'
-                }}
-              >
-                <X size={13} /> All countries
-              </button>
-            </div>
-          )}
-
-          <div className="search-box">
-            <Search size={15} />
-
-            <input
-              value={query}
-              onChange={e => setQuery(e.target.value)}
-              placeholder="Search headlines or publishers"
-            />
-          </div>
-
-          <div className="filters">
-            {categories.map(c => (
-              <button
-                key={c}
-                className={
-                  category === c ? 'filter active' : 'filter'
-                }
-                onClick={() => setCategory(c)}
-              >
-                {c === 'Conflict & Security' ? 'Security' : c}
+          <div className="intel-subheading"><h3>Latest conflict reports ({countryReports.length})</h3><a href="#news">View all <ArrowUpRight size={13} /></a></div>
+          <div className="intel-latest-list">
+            {countryReports.slice(0, 3).map(article => (
+              <button className="intel-latest-item" key={article.id} onClick={() => setSelected(article)}>
+                <span className="intel-source-thumb"><Globe2 size={21} /></span>
+                <span className="intel-latest-copy"><b>{article.title}</b><small>{article.domain} <i>•</i> {formatDate(article.publishedAt)}</small></span>
+                <ArrowUpRight size={15} />
               </button>
             ))}
+            {!countryReports.length && <div className="intel-empty">No country-matched conflict reports are currently available.</div>}
           </div>
 
-          <div className="article-list">
-
-            {loading && !feed ? (
-              <div className="empty">
-                Connecting to global news index…
-              </div>
-            ) : articles.length ? (
-              articles.map(a => (
-                <article className="article" key={a.id}>
-
-                  <div className="article-meta">
-                    <span className="article-category">
-                      {a.category}
-                    </span>
-
-                    <span>{formatDate(a.publishedAt)}</span>
-                  </div>
-
-                  <button
-                    className="article-title"
-                    onClick={() => setSelected(a)}
-                  >
-                    {a.title}
-                  </button>
-
-                  <div className="article-foot">
-                    <span>{a.domain}</span>
-
-                    <span>
-                      {a.locationName
-                        ? `~ ${a.locationName}`
-                        : 'Location unassigned'}
-                    </span>
-                  </div>
-
-                  <a
-                    className="source-link"
-                    href={a.url}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    OPEN ORIGINAL REPORT <ArrowUpRight size={12} />
-                  </a>
-
-                </article>
-              ))
-            ) : (
-              <div className="empty">
-                No matching reports found. Try another filter or
-                select All countries.
-              </div>
-            )}
-
+          <div className="intel-analytics" id="analysis">
+            <div className="intel-trend-box"><h3>Reporting trend</h3><div className="intel-chart">
+              <svg viewBox="0 0 260 112" role="img" aria-label="Conflict report counts across five six-hour periods">
+                <defs><linearGradient id="trendFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#ed4654" stopOpacity=".35"/><stop offset="100%" stopColor="#ed4654" stopOpacity="0"/></linearGradient></defs>
+                {[20, 50, 80].map(y => <line key={y} x1="8" x2="252" y1={y} y2={y} stroke="#253342" strokeDasharray="3 5" />)}
+                <polygon points={`8,100 ${trend.map((v, i) => `${8 + i * 61},${92 - (v / maxTrend) * 72}`).join(' ')} 252,100`} fill="url(#trendFill)" />
+                <polyline points={trend.map((v, i) => `${8 + i * 61},${92 - (v / maxTrend) * 72}`).join(' ')} fill="none" stroke="#f0525d" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+                {trend.map((v, i) => <circle key={i} cx={8 + i * 61} cy={92 - (v / maxTrend) * 72} r="3.5" fill="#f0525d" stroke="#30151b" strokeWidth="2" />)}
+              </svg>
+              <div className="intel-chart-labels"><span>24h ago</span><span>18h</span><span>12h</span><span>6h</span><span>Now</span></div>
+            </div></div>
+            <div className="intel-source-box"><h3>Source breakdown</h3>
+              {sources.length ? sources.map(([name, count], index) => <div className="intel-source-row" key={name}><i className={`source-dot source-${index}`} /><span title={name}>{name}</span><b>{Math.round(count / countryReports.length * 100)}%</b><div><i style={{ width: `${count / maxSource * 100}%` }} /></div></div>) : <div className="intel-empty compact">No source data yet.</div>}
+            </div>
           </div>
+          <p className="intel-caveat">Reporting volume is an indicator of media coverage, not a verified measure of military activity or conflict severity.</p>
         </aside>
-
       </section>
 
-      {/* FEED ERROR */}
-      {feed?.error && (
-        <div className="warning">
-          <AlertCircle size={15} />
-
-          Live source unavailable: {feed.error}.
-          The dashboard will retry on refresh.
-        </div>
-      )}
-
-      {/* TRANSPARENCY */}
-      <section className="method">
-        <div className="method-icon">
-          <Layers3 size={18} />
-        </div>
-
-        <div>
-          <b>Source and location transparency</b>
-
-          <p>
-            Articles are discovered through the configured RSS feeds.
-            This dashboard displays publisher metadata and original links;
-            it does not reproduce full articles. Country pins are inferred
-            country-level matches, not verified event locations.
-            Always consult the original report for context.
-          </p>
+      <section className="intel-news-section" id="news">
+        <div className="intel-news-heading"><div><small>02 / OPEN-SOURCE DEVELOPMENTS</small><h2>Global news stream <span>{filteredArticles.length}</span></h2></div><div className="intel-country-filter">{selectedCountry && <button onClick={() => setSelectedCountry(null)}>Clear country <X size={12} /></button>}</div></div>
+        <div className="intel-category-row">{categories.map(item => <button key={item} className={category === item ? 'selected' : ''} onClick={() => setCategory(item)}>{item === 'Conflict & Security' ? 'Security' : item}</button>)}</div>
+        <div className="intel-news-list">
+          {filteredArticles.slice(0, 12).map(article => <article key={article.id}>
+            <div><small>{article.category} · {formatDate(article.publishedAt)}</small><button onClick={() => setSelected(article)}>{article.title}</button><span>{article.domain} · {article.locationName || 'Location unassigned'}</span></div>
+            <a href={article.url} target="_blank" rel="noreferrer" aria-label="Open original report"><ArrowUpRight size={16} /></a>
+          </article>)}
+          {!filteredArticles.length && <div className="intel-empty">No matching reports. Clear the country filter or change the search/category.</div>}
         </div>
       </section>
 
-      {/* FOOTER */}
-      <footer>
-        <span>WORLD INTELLIGENCE · EARLY ACCESS BUILD</span>
+      {feed?.error && <div className="intel-error">{feed.error}</div>}
+      <footer className="intel-footer"><span>GEO-EYE · OPEN-SOURCE GEOPOLITICAL MONITOR</span><span>Country locations are inferred from article text. Always verify against original reporting.</span></footer>
 
-        <span>
-          Independent news discovery · Not an official intelligence service
-        </span>
-      </footer>
-
-      {/* ARTICLE DETAIL MODAL */}
-      {selected && (
-        <div
-          className="modal-backdrop"
-          onClick={() => setSelected(null)}
-        >
-          <div
-            className="detail-modal"
-            onClick={e => e.stopPropagation()}
-          >
-            <button
-              className="close"
-              onClick={() => setSelected(null)}
-            >
-              ×
-            </button>
-
-            <span className="eyebrow">REPORT DETAIL</span>
-
-            <h2>{selected.title}</h2>
-
-            <p className="detail-meta">
-              {selected.domain} · {formatDate(selected.publishedAt)}
-              {' · '}{selected.category}
-            </p>
-
-            <p className="detail-summary">
-              {selected.summary}
-            </p>
-
-            <p className="detail-caveat">
-              {selected.locationName
-                ? `Possible country match: ${selected.locationName}. This is inferred and must be checked against the original source.`
-                : 'No reliable country match was inferred.'}
-            </p>
-
-            <a
-              className="primary-link"
-              href={selected.url}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Read original publisher report <ArrowUpRight size={15} />
-            </a>
-          </div>
-        </div>
-      )}
-
+      {selected && <div className="intel-modal-backdrop" onClick={() => setSelected(null)}><section className="intel-modal" onClick={e => e.stopPropagation()}>
+        <button className="intel-modal-close" onClick={() => setSelected(null)} aria-label="Close">×</button>
+        <small>REPORT DETAIL · {selected.category}</small><h2>{selected.title}</h2>
+        <p>{selected.domain} · {formatDate(selected.publishedAt)}</p><div>{selected.summary || 'No additional summary is available from the feed.'}</div>
+        <p className="intel-modal-note">{selected.locationName ? `Possible country match: ${selected.locationName}. This is inferred, not a verified incident location.` : 'No reliable country match was inferred.'}</p>
+        <a href={selected.url} target="_blank" rel="noreferrer">Read original publisher report <ArrowUpRight size={15} /></a>
+      </section></div>}
     </main>
   );
 }
