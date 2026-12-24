@@ -72,11 +72,22 @@ export default function Globe({
       context.filter =
         'brightness(0.43) contrast(1.32) saturate(0.62)';
 
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      context.drawImage(
+        image,
+        0,
+        0,
+        canvas.width,
+        canvas.height
+      );
 
       context.filter = 'none';
       context.fillStyle = 'rgba(3, 12, 24, 0.20)';
-      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.fillRect(
+        0,
+        0,
+        canvas.width,
+        canvas.height
+      );
 
       try {
         if (!cancelled) {
@@ -115,7 +126,9 @@ export default function Globe({
     )
       .then(response => {
         if (!response.ok) {
-          throw new Error('Could not load country boundaries');
+          throw new Error(
+            'Could not load country boundaries'
+          );
         }
 
         return response.json();
@@ -193,12 +206,16 @@ export default function Globe({
     switch (article.category) {
       case 'Conflict & Security':
         return '#ff4545';
+
       case 'Politics':
         return '#a78bfa';
+
       case 'Diplomacy':
         return '#38bdf8';
+
       case 'Economics':
         return '#fbbf24';
+
       default:
         return '#34d399';
     }
