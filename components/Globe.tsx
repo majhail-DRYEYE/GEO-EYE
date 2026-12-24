@@ -62,21 +62,51 @@ export default function Globe({
     image.onload = () => {
       if (cancelled) return;
 
+      // Process the texture pixel-by-pixel instead of relying on
+      // CanvasRenderingContext2D.filter, which is not consistently
+      // supported across mobile browsers.
       const canvas = document.createElement('canvas');
-      canvas.width = 4096;
-      canvas.height = 2048;
+      canvas.width = 2048;
+      canvas.height = 1024;
 
-      const context = canvas.getContext('2d');
+      const context = canvas.getContext('2d', { willReadFrequently: true });
       if (!context) return;
-
-      context.filter =
-        'brightness(0.43) contrast(1.32) saturate(0.62)';
 
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
 
-      context.filter = 'none';
-      context.fillStyle = 'rgba(3, 12, 24, 0.20)';
-      context.fillRect(0, 0, canvas.width, canvas.height);
+      try {
+        const frame = context.getImageData(0, 0, canvas.width, canvas.height);
+        const pixels = frame.data;
+        const brightness = 0.43;
+        const contrast = 1.32;
+        const saturation = 0.62;
+
+        for (let i = 0; i < pixels.length; i += 4) {
+          const r = pixels[i];
+          const g = pixels[i + 1];
+          const b = pixels[i + 2];
+          const grey = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+          const adjust = (channel: number) => {
+            const desaturated = grey + (channel - grey) * saturation;
+            return Math.max(0, Math.min(255,
+              ((desaturated - 128) * contrast + 128) * brightness
+            ));
+          };
+
+          // Apply a subtle deep-blue tint to match the desktop globe.
+          pixels[i] = adjust(r) * 0.94;
+          pixels[i + 1] = Math.min(255, adjust(g) * 0.98 + 1);
+          pixels[i + 2] = Math.min(255, adjust(b) + 4);
+        }
+
+        context.putImageData(frame, 0, 0);
+        context.fillStyle = 'rgba(3, 12, 24, 0.20)';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+      } catch (processingError) {
+        console.error('GEO-EYE: Pixel texture processing failed:', processingError);
+        return;
+      }
 
       try {
         if (!cancelled) {
