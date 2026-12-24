@@ -72,6 +72,7 @@ export default function Home() {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<Article | null>(null);
   const [selectedCountry, setSelectedCountry] = useState<string | null>(null);
+  const [showCountryPreview, setShowCountryPreview] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -113,16 +114,33 @@ export default function Home() {
     return [...counts.entries()].sort((a, b) => b[1] - a[1]);
   }, [conflictArticles]);
 
+  // A country is selected only after an explicit map click.
+  // Never auto-select or replace a country when it has zero reports.
+  const handleCountrySelect = useCallback((country: string | null) => {
+    setSelectedCountry(country);
+    setShowCountryPreview(Boolean(country));
+  }, []);
+
+  // Keep the map preview temporary, without changing the selected country.
   useEffect(() => {
-    if (!selectedCountry && countryCounts.length) setSelectedCountry(countryCounts[0][0]);
-    if (selectedCountry && !countryCounts.some(([name]) => name === selectedCountry)) {
-      setSelectedCountry(countryCounts[0]?.[0] ?? null);
-    }
-  }, [countryCounts, selectedCountry]);
+    if (!showCountryPreview) return;
+    const timer = setTimeout(() => setShowCountryPreview(false), 8000);
+    return () => clearTimeout(timer);
+  }, [showCountryPreview, selectedCountry]);
 
   const countryReports = useMemo(
-    () => conflictArticles.filter(a => a.locationName?.toLowerCase() === selectedCountry?.toLowerCase()),
+    () => selectedCountry
+      ? conflictArticles.filter(a => a.locationName?.trim().toLowerCase() === selectedCountry.trim().toLowerCase())
+      : [],
     [conflictArticles, selectedCountry]
+  );
+
+  // All country-matched headlines for the map preview (not only conflict reports).
+  const countryNews = useMemo(
+    () => selectedCountry
+      ? allArticles.filter(a => a.locationName?.trim().toLowerCase() === selectedCountry.trim().toLowerCase()).slice(0, 3)
+      : [],
+    [allArticles, selectedCountry]
   );
 
   const filteredArticles = useMemo(() => allArticles.filter(article => {
@@ -177,7 +195,27 @@ export default function Home() {
         <section className="intel-map-card">
           <div className="intel-card-heading"><div><small>01 / GEOGRAPHIC VIEW</small><h2>Global activity map</h2></div><span className="intel-live"><i /> LIVE FEED</span></div>
           <div className="intel-globe-stage">
-            <Globe articles={allArticles} onSelect={setSelected} onCountrySelect={setSelectedCountry} />
+            <Globe articles={allArticles} onSelect={setSelected} onCountrySelect={handleCountrySelect} />
+
+            {showCountryPreview && selectedCountry && (
+              <div className="intel-country-preview">
+                <div className="intel-country-preview-head">
+                  <div><small>COUNTRY NEWS PREVIEW</small><strong>{selectedCountry}</strong></div>
+                  <button onClick={() => setShowCountryPreview(false)} aria-label="Close country news preview"><X size={16} /></button>
+                </div>
+                {countryNews.length ? countryNews.map(article => (
+                  <button className="intel-country-preview-item" key={article.id} onClick={() => { setSelected(article); setShowCountryPreview(false); }}>
+                    <small>{article.category} · {article.domain}</small>
+                    <span>{article.title}</span>
+                    <ArrowUpRight size={14} />
+                  </button>
+                )) : (
+                  <p className="intel-country-preview-empty">No country-matched news is currently available for {selectedCountry}.</p>
+                )}
+                <small className="intel-country-preview-note">PREVIEW · CLOSES AUTOMATICALLY</small>
+              </div>
+            )}
+
             <div className="intel-map-key"><span><i className="hotspot-key" /> Conflict reporting hotspot</span><span>Ring size reflects report volume</span></div>
           </div>
           <div className="intel-map-foot"><span><Activity size={13} /> {countryCounts.length} countries with conflict-related reporting</span><span>Country-level inferred locations</span></div>
@@ -186,11 +224,11 @@ export default function Home() {
         <aside className="intel-country-card" id="countries">
           <div className="intel-country-head">
             <div className="intel-country-name"><span className="intel-flag">{countryFlags[selectedCountry || ''] || '🌐'}</span><div><small>COUNTRY INTELLIGENCE</small><h2>{selectedCountry || 'No country selected'}</h2></div></div>
-            <span className="intel-hotspot-badge">CONFLICT HOTSPOT</span>
+            {selectedCountry && countryReports.length > 0 && <span className="intel-hotspot-badge">CONFLICT HOTSPOT</span>}
           </div>
           <div className="intel-report-total"><strong>{countryReports.length}</strong><span>Conflict-related reports</span><span className="intel-info" title="This is reporting volume, not verified conflict severity.">i</span></div>
           <div className="intel-country-facts">
-            <div><Crosshair size={20} /><span>Region<b>{countryRegion[selectedCountry || ''] || 'Region not classified'}</b></span></div>
+            <div><Crosshair size={20} /><span>Region<b>{selectedCountry ? (countryRegion[selectedCountry] || 'Region not classified') : 'Select a country on the map'}</b></span></div>
             <div><ShieldAlert size={20} /><span>Reporting status<b>{countryReports.length ? 'Active reporting' : 'No current reports'}</b></span></div>
             <div><TrendingUp size={20} /><span>Trend (24h)<b className={trendPercent !== null && trendPercent < 0 ? 'trend-down' : 'trend-up'}>{trendPercent === null ? 'Insufficient baseline' : `${trendPercent >= 0 ? '↑' : '↓'} ${Math.abs(trendPercent)}%`}</b></span></div>
           </div>
