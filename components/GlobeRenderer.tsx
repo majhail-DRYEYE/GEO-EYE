@@ -16,6 +16,7 @@ type GlobeRendererProps = {
   conflictSignals: any[];
   getPointColor: (article: any) => string;
   onSelect: (article: any) => void;
+  onCountrySelect: (feature: any) => void;
 };
 
 export default function GlobeRenderer({
@@ -29,7 +30,8 @@ export default function GlobeRenderer({
   points,
   conflictSignals,
   getPointColor,
-  onSelect
+  onSelect,
+  onCountrySelect
 }: GlobeRendererProps) {
   const globeRef = useRef<any>(null);
 
@@ -59,15 +61,12 @@ export default function GlobeRenderer({
       controls.enableZoom = true;
       controls.enableDamping = false;
 
-      // Restrict camera distance.
       controls.minDistance = radius * 1.2;
       controls.maxDistance = radius * 2.5;
 
-      // Automatic rotation.
       controls.autoRotate = true;
       controls.autoRotateSpeed = 0.8;
 
-      // Initial camera position.
       globe.pointOfView(
         {
           lat: 22,
@@ -142,11 +141,18 @@ export default function GlobeRenderer({
       polygonLabel={(feature: any) =>
         `<div style="background:#07111e;color:#e5edf5;padding:8px 11px;border:1px solid #36516a;border-radius:6px;font-family:Arial,sans-serif;font-size:12px">
           <strong>${feature.properties.ADMIN || feature.properties.NAME}</strong>
+          <div style="margin-top:4px;color:#7dd3fc">Click to view country news</div>
         </div>`
       }
 
       onPolygonHover={(feature: any) => {
         setHoveredCountry(feature || null);
+      }}
+
+      onPolygonClick={(feature: any) => {
+        if (feature) {
+          onCountrySelect(feature);
+        }
       }}
 
       polygonsTransitionDuration={250}
